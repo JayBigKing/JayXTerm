@@ -86,8 +86,8 @@ test("terminal preferences migrate, persist, validate and survive unrelated sett
   assert.equal(initial.cjkFontFamily, "");
   assert.equal(initial.fontSize, 14);
   assert.equal(initial.defaultEncoding, "utf-8");
-  assert.equal(initial.highlightKeywords, false);
-  assert.equal(initial.terminalSearchEnabled, false);
+  assert.equal(initial.highlightKeywords, true);
+  assert.equal(initial.terminalSearchEnabled, true);
   assert.equal(initial.quickPasswordsEnabled, false);
   assert.equal(initial.predictiveEcho, true);
   assert.equal(initial.copyOnSelect, true);
@@ -129,8 +129,8 @@ test("terminal preferences migrate, persist, validate and survive unrelated sett
   fs.writeFileSync(file, JSON.stringify({ fontFamily: "Consolas", fontSize: 16 }));
   assert.equal(open().describe().fontFamily, "Consolas");
   assert.equal(open().describe().cjkFontFamily, "");
-  assert.equal(open().describe().highlightKeywords, false);
-  assert.equal(open().describe().terminalSearchEnabled, false);
+  assert.equal(open().describe().highlightKeywords, true);
+  assert.equal(open().describe().terminalSearchEnabled, true);
   assert.equal(open().describe().copyOnSelect, true);
   assert.equal(open().describe().ctrlVPaste, true);
   fs.writeFileSync(file, JSON.stringify({ fontSize: -1, fontFamily: null, defaultEncoding: "invalid", copyOnSelect: "false", ctrlVPaste: null }));
