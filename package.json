@@ -54,6 +54,7 @@
       "src/editor-windows.cjs",
       "src/editor-preload.cjs",
       "src/store.cjs",
+      "src/file-bookmarks.cjs",
       "src/session-exchange.cjs",
       "src/app-settings.cjs",
       "src/password-vault.cjs",

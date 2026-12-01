@@ -84,16 +84,8 @@
             <div class="file-heading">
               <strong>远程文件</strong><span id="focused-sftp">SFTP</span>
             </div>
-            <form id="path-form" class="pathbar">
-              <button type="button" id="up" title="上一级">↑</button
-              ><input id="remote-path" value="." aria-label="远程目录" /><button
-                title="打开目录"
-              >
-                ↵
-              </button>
-            </form>
+            <div id="file-explorer-tools"></div>
             <div class="file-actions">
-              <button id="refresh">↻ 刷新</button>
               <button id="upload" popovertarget="upload-options">↑ 上传 ▾</button>
               <div
                 id="upload-options"
@@ -114,6 +106,7 @@
             </div>
           </aside>
         </aside>
+        <div id="sidebar-resize" class="sidebar-resize" role="separator" tabindex="0" aria-label="调整左侧栏宽度" aria-orientation="vertical" aria-valuemin="224" title="拖动调整宽度，双击恢复默认"></div>
         <main>
           <form id="terminal-search" class="terminal-search" role="search" aria-label="搜索当前终端" hidden>
             <input id="terminal-search-input" type="search" placeholder="搜索当前终端及历史输出" aria-label="终端搜索内容" autocomplete="off" maxlength="1000" />

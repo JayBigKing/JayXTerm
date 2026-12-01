@@ -1,0 +1,171 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { BrowserWindow } = require("electron");
+
+const run = (win, source) => win.webContents.executeJavaScript(`(async () => {
+  const $ = selector => document.querySelector(selector);
+  const wait = async check => {
+    for (let i = 0; i < 120; i++) {
+      if (check()) return;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    throw new Error('Explorer UI timed out: ' + $('#remote-path')?.value + ' / ' + $('.explorer-notice')?.textContent);
+  };
+  ${source}
+})()`);
+const navigate = (win, directory) => run(win, `
+  $('#remote-path').value = ${JSON.stringify(directory)};
+  $('#path-form').requestSubmit();
+  await wait(() => $('#remote-path').value === ${JSON.stringify(directory)} && !$('#refresh').disabled);
+`);
+
+async function check(win, fixture) {
+  for (const directory of ["/", "/home", "/var", "/var/log", "/slow", "/home/jay/projects/测试 100%"])
+    fixture.dirs.add(directory);
+  let other;
+  try {
+    await run(win, `$('#mode-files').click(); await wait(() => !$('#refresh').disabled);`);
+    await navigate(win, "/home/jay/projects");
+    await run(win, `
+      $('#file-back').focus();
+      $('#file-back').click();
+      await wait(() => $('#remote-path').value === '/home/jay' && !$('#refresh').disabled);
+      if (!$('#files-panel').contains(document.activeElement)) throw new Error('Navigation lost keyboard focus');
+      $('#refresh').click();
+      await wait(() => !$('#refresh').disabled);
+      if ($('#file-forward').disabled) throw new Error('Refreshing destroyed the forward branch');
+      $('#file-forward').click();
+      await wait(() => $('#remote-path').value === '/home/jay/projects' && !$('#refresh').disabled);
+      $('#up').click();
+      await wait(() => $('#remote-path').value === '/home/jay' && !$('#refresh').disabled);
+    `);
+    await navigate(win, "/var/log");
+    await run(win, `
+      $('#file-back').click();
+      await wait(() => $('#remote-path').value === '/home/jay' && !$('#refresh').disabled);
+    `);
+    await navigate(win, "/home/jay/projects/测试 100%");
+    await run(win, `
+      if (!$('#file-forward').disabled) throw new Error('A new visit retained the abandoned forward branch');
+      $('#file-explorer-tools .breadcrumb[data-path="/home/jay"]').click();
+      await wait(() => $('#remote-path').value === '/home/jay' && !$('#refresh').disabled);
+    `);
+    fixture.deniedReads.add("/blocked");
+    await run(win, `
+      const before = $('#file-list').textContent;
+      const backDisabled = $('#file-back').disabled;
+      $('#remote-path').value = '/blocked'; $('#path-form').requestSubmit();
+      await wait(() => !$('#refresh').disabled && $('#file-explorer-tools .explorer-notice.error'));
+      if ($('#remote-path').value !== '/home/jay' || $('#file-list').textContent !== before || $('#file-back').disabled !== backDisabled)
+        throw new Error('Failed navigation discarded the current directory or changed history');
+    `);
+    // A late SFTP result must not overwrite an explicit Shell-directory sync.
+    fixture.listingDelays.set("/slow", 300);
+    [...fixture.streams][0].write("\x1b]7;file://fixture/home/jay\x07");
+    await new Promise(resolve => setTimeout(resolve, 100));
+    await run(win, `
+      $('#remote-path').value = '/slow'; $('#path-form').requestSubmit();
+      if (!$('#file-back').disabled) throw new Error('Navigation remained enabled during a pending request');
+      $('#sync-cwd').click();
+      await wait(() => !$('#refresh').disabled);
+      await new Promise(resolve => setTimeout(resolve, 450));
+      if ($('#remote-path').value !== '/home/jay') throw new Error('A stale listing overwrote the current directory');
+    `);
+    await navigate(win, "/");
+    await run(win, `
+      if (!$('#up').disabled) throw new Error('Root directory still has an enabled parent button');
+      $('#file-explorer-tools .shortcut-open[data-path="."]').click();
+      await wait(() => $('#remote-path').value === '/home/jay' && !$('#refresh').disabled);
+      const crumbs = $('#file-explorer-tools .explorer-breadcrumbs');
+      crumbs.focus();
+      crumbs.dispatchEvent(new KeyboardEvent('keydown', {key:'l', code:'KeyL', ctrlKey:true, bubbles:true, cancelable:true}));
+      if ($('#remote-path').hidden || document.activeElement !== $('#remote-path')) throw new Error('Ctrl+L did not edit the address');
+      $('#remote-path').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}));
+      if (!$('#remote-path').hidden) throw new Error('Escape did not restore breadcrumbs');
+      const width = $('.sidebar').getBoundingClientRect().width;
+      $('#sidebar-resize').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true, cancelable:true}));
+      if ($('.sidebar').getBoundingClientRect().width <= width) throw new Error('Sidebar cannot resize');
+      $('#sidebar-resize').dispatchEvent(new MouseEvent('dblclick', {bubbles:true}));
+    `);
+    await navigate(win, "/home/jay/projects");
+    await run(win, `
+      await wait(() => !$('#file-pin').disabled); $('#file-pin').click();
+      await wait(() => $('#file-explorer-tools [data-bookmark-path="/home/jay/projects"]') && !$('#file-pin').disabled);
+      const row = $('#file-explorer-tools [data-bookmark-path="/home/jay/projects"]');
+      row.querySelector('[data-action="edit"]').click();
+      row.querySelector('input').value = '项目代码 <开发>';
+      row.querySelector('form').requestSubmit();
+      await wait(() => $('#file-explorer-tools .shortcut-open[title="/home/jay/projects"]')?.textContent.includes('项目代码 <开发>'));
+    `);
+    const id = await run(win, `return window.api.newWindow();`);
+    other = BrowserWindow.getAllWindows().find(window => window.webContents.id === id);
+    await other.frontendReady;
+    await run(other, `
+      await wait(() => [...document.querySelectorAll('.session')].some(row => row.textContent.includes('本地验收服务器')));
+      [...document.querySelectorAll('.session')].find(row => row.textContent.includes('本地验收服务器')).querySelector('button').click();
+      await wait(() => $('#remote-path').value === '/home/jay' && !$('#refresh').disabled);
+      await wait(() => $('#file-explorer-tools .shortcut-open[title="/home/jay/projects"]')?.textContent.includes('项目代码 <开发>'));
+      if (!$('#file-back').disabled) throw new Error('Independent connection inherited another tab history');
+      $('#file-explorer-tools [data-bookmark-path="/home/jay/projects"] [data-action="remove"]').click();
+      await wait(() => !$('#file-explorer-tools [data-bookmark-path="/home/jay/projects"]'));
+    `);
+    await run(win, `
+      await wait(() => !$('#file-explorer-tools [data-bookmark-path="/home/jay/projects"]') && !$('#file-pin').disabled);
+      $('#file-pin').click();
+      await wait(() => $('#file-pin').getAttribute('aria-pressed') === 'true');
+    `);
+    const saved = JSON.parse(fs.readFileSync(path.resolve(".codex-cache/qa/profile/file-bookmarks.json"), "utf8"));
+    assert.equal(saved.bookmarks.length, 1);
+    assert.equal(saved.bookmarks[0].path, "/home/jay/projects");
+    await run(win, `
+      const sessions = await window.api.sessions();
+      const otherSession = sessions.find(session => session.name !== '本地验收服务器');
+      if ((await window.api.fileBookmarks.list({sessionId:otherSession.id})).length) throw new Error('Bookmarks leaked across saved sessions');
+      $('#file-workspace-toggle').click();
+      await wait(() => document.querySelector('.workspace-files') && !document.querySelector('.workspace-files [data-action="refresh"]').disabled);
+    `);
+    // Entering file space synchronizes to the Shell directory, using the same history.
+    await run(win, `
+      const workspace = $('.workspace-files');
+      await wait(() => workspace.querySelector('input').value === '/home/jay');
+      workspace.querySelector('[data-action="back"]').click();
+      await wait(() => workspace.querySelector('input').value === '/home/jay/projects' && !workspace.querySelector('[data-action="refresh"]').disabled);
+      if ($('#remote-path').value !== '/home/jay/projects') throw new Error('Sidebar and file space diverged');
+      $('#file-workspace-toggle').click();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    `);
+    fs.writeFileSync(path.resolve(".codex-cache/qa/file-explorer.png"), (await win.webContents.capturePage()).toPNG());
+    const originalSize = win.getSize();
+    const originalZoom = win.webContents.getZoomFactor();
+    try {
+      for (const zoom of [1, 1.25, 1.5]) {
+        win.setSize(1000, 700);
+        win.webContents.setZoomFactor(zoom);
+        await new Promise(resolve => setTimeout(resolve, 120));
+        await run(win, `
+          $('#sidebar-resize').dispatchEvent(new KeyboardEvent('keydown', {key:'Home', bubbles:true}));
+          const panel = $('#files-panel').getBoundingClientRect();
+          for (const selector of ['.explorer-toolbar', '.explorer-address', '.explorer-shortcuts']) {
+            const element = $('#file-explorer-tools').querySelector(selector);
+            const rect = element.getBoundingClientRect();
+            if (rect.right > panel.right + 1 || element.scrollWidth > element.clientWidth + 1) throw new Error('Narrow explorer overflow: ' + selector);
+          }
+          if ($('#file-list').getBoundingClientRect().height < 80) throw new Error('Quick access hid the file list');
+        `);
+      }
+      fs.writeFileSync(path.resolve(".codex-cache/qa/file-explorer-150.png"), (await win.webContents.capturePage()).toPNG());
+    } finally {
+      win.webContents.setZoomFactor(originalZoom);
+      win.setSize(...originalSize);
+      await run(win, `$('#sidebar-resize').dispatchEvent(new MouseEvent('dblclick', {bubbles:true}));`);
+    }
+    await navigate(win, "/home/jay");
+    console.log("PASS: explorer history, refresh, breadcrumbs, failure recovery, stale listings, quick access persistence/isolation/sync, keyboard navigation and shared file space");
+  } finally {
+    fixture.deniedReads.clear();
+    fixture.listingDelays.clear();
+    other?.destroy();
+  }
+}
+module.exports = { check };

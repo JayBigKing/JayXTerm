@@ -22,6 +22,7 @@ const { randomUUID } = require("node:crypto");
 const { openStore, validateSession } = require("./store.cjs");
 const { openAppSettings, validBackground } = require("./app-settings.cjs");
 const { openPasswordVault } = require("./password-vault.cjs");
+const { openFileBookmarks } = require("./file-bookmarks.cjs");
 const { createTheme } = require("./theme.mjs");
 const { readImport, previewImport, applyImport, exportOpenSsh } = require("./session-exchange.cjs");
 // Deliberately use software rendering as the initial performance baseline.
@@ -47,7 +48,7 @@ if (!app.isPackaged) {
     ),
   );
 }
-let window, worker, store, workspace, localTerminals;
+let window, worker, store, workspace, localTerminals, fileBookmarks;
 const owners = new Map(),
   states = new Map(),
   busyTransfers = new Set();
@@ -130,6 +131,7 @@ function request(message) {
 app.whenReady().then(() => {
   if (!hasInstanceLock) return;
   store = openStore(path.join(app.getPath("userData"), "sessions.json"));
+  fileBookmarks = openFileBookmarks(path.join(app.getPath("userData"), "file-bookmarks.json"));
   worker = fork(path.join(__dirname, "ssh-worker.cjs"), [], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
     stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -529,8 +531,35 @@ ipcMain.handle("sessions:save", (e, input) => {
 ipcMain.handle("sessions:delete", (e, id) => {
   const d = store.get();
   store.write({ ...d, sessions: d.sessions.filter((s) => s.id !== id) });
+  fileBookmarks.removeSession(id);
   workspace.broadcast({ type: "sessions-changed" }, e.sender.id);
   return safeSessions();
+});
+
+function bookmarkSession(event, { sessionId, connectionId } = {}) {
+  if (!workspace?.get(event.sender.id) || event.senderFrame !== event.sender.mainFrame)
+    throw new Error("请在工作台中管理快速访问");
+  const session = store.get().sessions.find(item => item.id === sessionId);
+  if (!session) throw new Error("原会话已删除，请重新连接会话");
+  const connection = active.get(connectionId);
+  if (connectionId && !connection) throw new Error("连接已关闭，请重新连接后管理快速访问");
+  if (connection) {
+    workspace.assertOwner(event.sender, connectionId);
+    if (connection.id !== sessionId) throw new Error("连接与会话不匹配");
+    return connection;
+  }
+  return session;
+}
+ipcMain.handle("file-bookmarks:list", (event, input) => fileBookmarks.list(bookmarkSession(event, input)));
+ipcMain.handle("file-bookmarks:save", (event, input = {}) => {
+  const result = fileBookmarks.save(bookmarkSession(event, input), input);
+  workspace.broadcast({ type: "file-bookmarks-changed", sessionId: input.sessionId });
+  return result;
+});
+ipcMain.handle("file-bookmarks:remove", (event, input = {}) => {
+  const result = fileBookmarks.remove(bookmarkSession(event, input), input.path);
+  workspace.broadcast({ type: "file-bookmarks-changed", sessionId: input.sessionId });
+  return result;
 });
 ipcMain.handle("ssh:connect", (e, { sessionId, password, encoding, cols, rows, replacing }) => {
   requireWorker();

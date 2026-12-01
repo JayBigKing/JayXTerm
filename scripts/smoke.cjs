@@ -9,7 +9,7 @@ process.env.JAYXTERM_QA = "1";
 app.on("browser-window-created", (_event, win) => {
   win.webContents.setBackgroundThrottling(false);
 });
-for (const name of ["sessions.json", "settings.json", "quick-passwords.json"])
+for (const name of ["sessions.json", "settings.json", "quick-passwords.json", "file-bookmarks.json"])
   fs.rmSync(path.resolve(".codex-cache/qa/profile", name), { force: true });
 // Capture only this test application's worker for the final crash regression.
 const childProcess = require("node:child_process");
@@ -346,6 +346,7 @@ app.whenReady().then(async () => {
       ) !== "directory UI round trip"
     )
       throw new Error("Downloaded bytes differ");
+    await runCheck("file explorer navigation and quick access", "./file-explorer-check.cjs", w, fixture);
     if (process.env.JAYXTERM_MULTIWINDOW_QA === "1")
       await runCheck("multiple windows", "./multiwindow-check.cjs", w, fixture);
     if (process.env.JAYXTERM_WORKSPACE_QA === "1")

@@ -15,6 +15,14 @@ async function check(source, fixture) {
   const id = await source.webContents.executeJavaScript(
     "window.__qaConnectionId",
   );
+  for (const directory of ["/home/jay/projects", "/home/jay"]) {
+    await source.webContents.executeJavaScript(
+      `document.querySelector('#remote-path').value=${JSON.stringify(directory)};document.querySelector('#path-form').requestSubmit()`,
+    );
+    await waitFor(() => source.webContents.executeJavaScript(
+      `document.querySelector('#remote-path').value === ${JSON.stringify(directory)} && !document.querySelector('#refresh').disabled`,
+    ));
+  }
   const auth = fixture.authenticated;
   const sourceId = source.webContents.id;
   const text = (w) =>
@@ -117,6 +125,15 @@ async function check(source, fixture) {
   );
   await delay(100);
   assert.ok(!(await text(target)).includes("WRONG_OWNER_INPUT"));
+  // A move transfers directory history with the live connection.
+  await target.webContents.executeJavaScript(`document.querySelector('#file-back').click()`);
+  await waitFor(() => target.webContents.executeJavaScript(
+    `document.querySelector('#remote-path').value === '/home/jay/projects' && !document.querySelector('#refresh').disabled`,
+  ));
+  await target.webContents.executeJavaScript(`document.querySelector('#file-forward').click()`);
+  await waitFor(() => target.webContents.executeJavaScript(
+    `document.querySelector('#remote-path').value === '/home/jay' && !document.querySelector('#refresh').disabled`,
+  ));
   // Changing remote directory in the destination must preserve real SFTP access.
   await target.webContents.executeJavaScript(
     `document.querySelector('#remote-path').value='/home/jay/projects';document.querySelector('#path-form').requestSubmit()`,

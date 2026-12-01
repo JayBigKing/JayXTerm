@@ -17,6 +17,8 @@ function createFixture({ readline = false } = {}) {
   const modified = new Map();
   const deniedCreates = new Set();
   const deniedRemovals = new Set();
+  const deniedReads = new Set();
+  const listingDelays = new Map();
   const sftpChannels = new Set();
   const clients = new Set();
   const { STATUS_CODE: S } = utils.sftp;
@@ -149,9 +151,13 @@ function createFixture({ readline = false } = {}) {
                 },
               ]),
             );
-            s.on("OPENDIR", (id, p) =>
-              s.handle(id, handle({ path: p, read: false })),
-            );
+            s.on("OPENDIR", (id, p) => {
+              const reply = () => deniedReads.has(p)
+                ? s.status(id, S.PERMISSION_DENIED)
+                : s.handle(id, handle({ path: p, read: false }));
+              if (listingDelays.has(p)) setTimeout(reply, listingDelays.get(p));
+              else reply();
+            });
             s.on("READDIR", (id, h) => {
               const entry = handles.get(h.toString("hex"));
               if (entry.read) return s.status(id, S.EOF);
@@ -258,6 +264,8 @@ function createFixture({ readline = false } = {}) {
     dirs,
     deniedCreates,
     deniedRemovals,
+    deniedReads,
+    listingDelays,
     async closeSftpChannels() {
       await Promise.all([...sftpChannels].map((channel) => new Promise((resolve) => {
         channel.once("close", resolve);

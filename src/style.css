@@ -84,7 +84,7 @@ button.primary:hover {
   min-height: 0;
 }
 .sidebar {
-  width: clamp(214px, 22vw, 278px);
+  width: clamp(224px, var(--sidebar-width, 300px), min(560px, 55vw));
   background: var(--page-bg);
   color: var(--page-ink);
   border-right: 1px solid color-mix(in srgb, var(--page-ink) 10%, var(--page-bg));
