@@ -154,8 +154,10 @@ app.whenReady().then(async () => {
       await runCheck("clipboard", "./clipboard-check.cjs", w, fixture);
     if (process.env.JAYXTERM_EDITOR_QA === "1")
       await runCheck("remote editor", "./remote-editor-check.cjs", w, fixture);
-    if (process.env.JAYXTERM_LOCAL_DRAG_QA === "1")
+    if (process.env.JAYXTERM_LOCAL_DRAG_QA === "1") {
       await runCheck("local drag", "./local-drag-check.cjs", w, fixture);
+      await runCheck("SFTP inactivity timeout and recovery", "./sftp-timeout-check.cjs", w, fixture);
+    }
     if (process.env.JAYXTERM_READLINE_QA === "1")
       await runCheck("readline", "./readline-check.cjs", w, fixture);
     if (process.env.JAYXTERM_VIM_QA === "1")
@@ -348,6 +350,8 @@ app.whenReady().then(async () => {
     )
       throw new Error("Downloaded bytes differ");
     await runCheck("file explorer navigation and quick access", "./file-explorer-check.cjs", w, fixture);
+    if (process.env.JAYXTERM_MULTIWINDOW_QA === "1")
+      await runCheck("cross-window tab drag", "./tab-drag-check.cjs", w, fixture);
     if (process.env.JAYXTERM_MULTIWINDOW_QA === "1")
       await runCheck("multiple windows", "./multiwindow-check.cjs", w, fixture);
     if (process.env.JAYXTERM_WORKSPACE_QA === "1")

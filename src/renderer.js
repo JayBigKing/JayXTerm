@@ -27,6 +27,7 @@ const tabs = new Map();
 const groups = [];
 let groupMenuId = 0;
 const terminalDragType = "application/x-jayxterm-terminal";
+const windowTabDragType = "application/x-jayxterm-window-tab";
 const remoteDragType = "application/x-jayxterm-sftp";
 let focusedGroup;
 let sidebarMode = "sessions";
@@ -901,6 +902,28 @@ function createTerminal(session, id, { moving = false, local = false } = {}) {
   }
   return tab;
 }
+function dropWindowTab(event, group) {
+  const token = event.dataTransfer.getData(windowTabDragType);
+  if (!token) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setTimeout(async () => {
+    try {
+      const movedId = await api.dropTab(token);
+      const moved = tabs.get(movedId);
+      if (moved) {
+        if (group && groups.includes(group)) moveToGroup(moved, group);
+        activate(movedId);
+      }
+    } catch (error) { toast(error.message); }
+  }, 0);
+}
+$("#welcome").addEventListener("dragover", event => {
+  if (event.dataTransfer.types.includes(windowTabDragType)) {
+    event.preventDefault(); event.dataTransfer.dropEffect = "move";
+  }
+});
+$("#welcome").addEventListener("drop", event => dropWindowTab(event));
 function addGroup() {
   if (groups.length >= 4) return null;
   const root = el("section", "terminal-group");
@@ -951,7 +974,7 @@ function addGroup() {
     }
   });
   root.addEventListener("dragover", (event) => {
-    if (!event.dataTransfer.types.includes(terminalDragType)) return;
+    if (!event.dataTransfer.types.includes(terminalDragType) && !event.dataTransfer.types.includes(windowTabDragType)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     root.classList.add("split-drop");
@@ -964,7 +987,11 @@ function addGroup() {
     const id = event.dataTransfer.getData(terminalDragType);
     root.classList.remove("split-drop");
     const tab = tabs.get(id);
-    if (!tab || tab.moving) return;
+    if (!tab) {
+      dropWindowTab(event, group);
+      return;
+    }
+    if (tab.moving) return;
     event.preventDefault();
     moveToGroup(tab, group);
     activate(id);
@@ -1072,7 +1099,12 @@ function createTabElement(tab) {
       return;
     }
     event.dataTransfer.setData(terminalDragType, tab.id);
+    if (!tab.local && tab.state === "已连接")
+      event.dataTransfer.setData(windowTabDragType, api.startTabDrag(tab.id));
     event.dataTransfer.effectAllowed = "move";
+  };
+  element.ondragend = () => {
+    for (const group of groups) group.root?.classList.remove("split-drop");
   };
   return { element, select, label, reconnect, close };
 }
@@ -1608,7 +1640,9 @@ function addFileDropZone(zone, list, getEntry) {
       token = text.slice(remoteTokenPrefix.length);
     const files = Array.from(data.files);
     if (token || files.length)
-      transfer(t, "upload", to, false, files, token);
+      // Return from Windows' OLE Drop before opening overwrite dialogs or
+      // starting IPC that may need the source window's message loop.
+      setTimeout(() => transfer(t, "upload", to, false, files, token), 0);
   });
 }
 addFileDropZone($("#files-panel"), $("#file-list"), activeSshTab);

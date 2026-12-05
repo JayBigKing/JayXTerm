@@ -19,6 +19,7 @@ function createWindows({
     moves = new Set(),
     replies = new Map();
   let number = 0;
+  const tabDrags = new Map();
   const get = (id) => windows.get(id);
   const owner = (id) => get(owners.get(id));
   const emit = (win, event) => {
@@ -110,6 +111,9 @@ function createWindows({
         titleBarOverlay: { color: theme.chrome, symbolColor: theme.ink, height: 54 },
       }),
       webPreferences: {
+        // An obscured source still has to drain xterm writes and answer the
+        // snapshot/rollback handshake while another window owns the drag.
+        backgroundThrottling: false,
         preload: path.join(__dirname, "preload.cjs"),
         ...(browserSession && { session: browserSession }),
         nodeIntegration: false,
@@ -283,6 +287,25 @@ function createWindows({
   ipcMain.handle("windows:move", (e, { id, target }) =>
     move(e.sender, id, target),
   );
+  ipcMain.on("windows:drag-start", (event, { id, token } = {}) => {
+    if (!get(event.sender.id) || owners.get(id) !== event.sender.id || states.get(id) !== "ready" ||
+        moves.has(id) || isBusy(id) || typeof token !== "string" || !/^[\da-f-]{36}$/.test(token)) return;
+    const now = Date.now();
+    for (const [key, drag] of tabDrags) if (drag.expires <= now || drag.id === id) tabDrags.delete(key);
+    if (tabDrags.size >= 128) tabDrags.delete(tabDrags.keys().next().value);
+    if (!tabDrags.has(token)) tabDrags.set(token, { id, owner: event.sender.id, expires: now + 120000 });
+  });
+  ipcMain.handle("windows:drop-tab", async (event, token) => {
+    const drag = tabDrags.get(token);
+    tabDrags.delete(token);
+    const source = drag && get(drag.owner);
+    if (!source || !get(event.sender.id) || drag.expires <= Date.now() || owners.get(drag.id) !== drag.owner)
+      throw new Error("标签拖放已失效，请重新拖动");
+    // Leave the OS drop callback before freezing/serializing the source tab.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await move(source.webContents, drag.id, event.sender.id);
+    return drag.id;
+  });
   ipcMain.handle("windows:tab-menu", (e, id) => {
     assertOwner(e.sender, id);
     const win = get(e.sender.id);

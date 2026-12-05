@@ -6,10 +6,14 @@
 #include <wincrypt.h>
 
 #include <atomic>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <map>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -70,6 +74,65 @@ struct Entry {
   uint64_t bytes;
 };
 
+// Never wait on stdin on the OLE/input thread. Drag targets make synchronous
+// COM calls into this apartment; joining the source input queue makes a pipe
+// read here also stop the application's mouse/keyboard message processing.
+class PipeLines {
+  HANDLE available = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  std::mutex mutex;
+  std::deque<std::string> lines;
+  bool ended = false;
+  std::thread reader;
+public:
+  PipeLines() : reader([this] {
+    std::string pending;
+    char buffer[8192];
+    DWORD count;
+    while (ReadFile(GetStdHandle(STD_INPUT_HANDLE), buffer, sizeof(buffer), &count, nullptr) && count) {
+      pending.append(buffer, count);
+      size_t end;
+      while ((end = pending.find('\n')) != std::string::npos) {
+        auto line = pending.substr(0, end);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        { std::lock_guard<std::mutex> lock(mutex); lines.push_back(std::move(line)); SetEvent(available); }
+        pending.erase(0, end + 1);
+      }
+    }
+    { std::lock_guard<std::mutex> lock(mutex); ended = true; SetEvent(available); }
+  }) {}
+  ~PipeLines() {
+    CancelSynchronousIo(reader.native_handle());
+    reader.join();
+    CloseHandle(available);
+  }
+  bool next(std::string &line, DWORD timeout = INFINITE, bool cancelOnEscape = false) {
+    const ULONGLONG started = GetTickCount64();
+    for (;;) {
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!lines.empty()) {
+          line = std::move(lines.front()); lines.pop_front();
+          if (lines.empty() && !ended) ResetEvent(available);
+          return true;
+        }
+        if (ended) return false;
+      }
+      if (cancelOnEscape && (GetAsyncKeyState(VK_ESCAPE) & 0x8000)) return false;
+      const auto elapsed = GetTickCount64() - started;
+      if (timeout != INFINITE && elapsed >= timeout) return false;
+      const DWORD wait = timeout == INFINITE ? 50 : static_cast<DWORD>(std::min<ULONGLONG>(50, timeout - elapsed));
+      const DWORD result = MsgWaitForMultipleObjectsEx(1, &available, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+      if (result == WAIT_FAILED) return false;
+      MSG message;
+      while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        if (message.message == WM_QUIT) return false;
+        TranslateMessage(&message); DispatchMessageW(&message);
+      }
+    }
+  }
+};
+std::unique_ptr<PipeLines> pipeLines;
+
 struct DragState {
   std::string token;
   std::wstring relayText;
@@ -79,20 +142,35 @@ struct DragState {
   bool dropped = false;
   bool cancelled = false;
   bool failed = false;
+  bool reading = false;
+  DWORD attachedThread = 0;
+  void detachInput() {
+    if (attachedThread) AttachThreadInput(GetCurrentThreadId(), attachedThread, FALSE);
+    attachedThread = 0;
+  }
+  bool reply(std::string &line) {
+    // A progress message is emitted only when SSH reports actual activity.
+    while (pipeLines->next(line, 30000, !dropped)) {
+      if (line == "progress\t" + token) continue;
+      return true;
+    }
+    failed = true;
+    return false;
+  }
 
   bool loadManifest() {
     if (manifestLoaded) return true;
     if (failed) return false;
     std::cout << "manifest\t" << token << std::endl;
     std::string line;
-    if (!std::getline(std::cin, line)) { failed = true; return false; }
+    if (!reply(line)) return false;
     const auto header = fields(line);
     if (header.size() != 2 || header[0] != "entries") { failed = true; return false; }
     const unsigned long count = std::stoul(header[1]);
     std::vector<Entry> next;
     next.reserve(count);
     for (unsigned long i = 0; i < count; ++i) {
-      if (!std::getline(std::cin, line)) { failed = true; return false; }
+      if (!reply(line)) return false;
       const auto item = fields(line);
       if (item.size() != 3) { failed = true; return false; }
       auto name = wide(item[0]);
@@ -109,9 +187,13 @@ struct DragState {
     if (failed) return STG_E_READFAULT;
     auto cached = staged.find(index);
     if (cached == staged.end()) {
+      if (reading) return E_PENDING;
       std::cout << "file\t" << token << '\t' << index << std::endl;
       std::string line;
-      if (!std::getline(std::cin, line)) { failed = true; return STG_E_READFAULT; }
+      reading = true;
+      const bool received = reply(line);
+      reading = false;
+      if (!received) return STG_E_READFAULT;
       const auto reply = fields(line);
       if (reply.size() != 2 || reply[0] != "path") { failed = true; return STG_E_READFAULT; }
       cached = staged.emplace(index, wide(reply[1])).first;
@@ -279,7 +361,11 @@ class DragObject final : public IDataObject, public AsyncCapability {
   }
 
   HRESULT renderDescriptors(STGMEDIUM *medium) {
-    if (!state->loadManifest()) return STG_E_READFAULT;
+    if (state->reading) return E_PENDING;
+    state->reading = true;
+    const bool loaded = state->loadManifest();
+    state->reading = false;
+    if (!loaded) return STG_E_READFAULT;
     const auto count = state->entries.size();
     auto memory = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
                               offsetof(FILEGROUPDESCRIPTORW, fgd) + count * sizeof(FILEDESCRIPTORW));
@@ -324,6 +410,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE GetData(FORMATETC *format, STGMEDIUM *medium) override {
     *medium = {};
+    if (state->reading && (format->cfFormat == contents || format->cfFormat == descriptors)) return E_PENDING;
     const HRESULT accepted = QueryGetData(format);
     if (FAILED(accepted)) return accepted;
     if (format->cfFormat == CF_UNICODETEXT)
@@ -339,7 +426,10 @@ public:
       const auto &bytes = properties.at(format->cfFormat);
       return renderGlobal(medium, bytes.data(), bytes.size());
     }
-    if (!state->loadManifest()) return STG_E_READFAULT;
+    state->reading = true;
+    const bool loaded = state->loadManifest();
+    state->reading = false;
+    if (!loaded) return STG_E_READFAULT;
     const LONG index = contentIndex(format->lindex);
     if (index < 0 || static_cast<size_t>(index) >= state->entries.size() ||
         state->entries[index].directory) return DV_E_LINDEX;
@@ -458,12 +548,15 @@ public:
     return remaining;
   }
   HRESULT STDMETHODCALLTYPE QueryContinueDrag(BOOL escape, DWORD keys) override {
+    if (state->failed) return DRAGDROP_S_CANCEL;
     if (escape || (keys & MK_RBUTTON)) {
       state->cancelled = true;
+      state->detachInput();
       return DRAGDROP_S_CANCEL;
     }
     if (keys & MK_LBUTTON) return S_OK;
     state->dropped = true;
+    state->detachInput();
     return DRAGDROP_S_DROP;
   }
   HRESULT STDMETHODCALLTYPE GiveFeedback(DWORD) override { return DRAGDROP_S_USEDEFAULTCURSORS; }
@@ -503,6 +596,7 @@ void drag(const std::string &token, const std::wstring &relayText) {
   const DWORD sourceThread = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
   const bool attached = sourceThread && sourceThread != ownThread &&
     AttachThreadInput(ownThread, sourceThread, TRUE);
+  if (attached) state->attachedThread = sourceThread;
   if (!sourceThread || (sourceThread != ownThread && !attached)) {
     object->Release();
     source->Release();
@@ -510,7 +604,7 @@ void drag(const std::string &token, const std::wstring &relayText) {
     return;
   }
   const HRESULT result = SHDoDragDrop(nullptr, object, source, DROPEFFECT_COPY, &effect);
-  if (attached) AttachThreadInput(ownThread, sourceThread, FALSE);
+  state->detachInput();
   if (result == DRAGDROP_S_DROP) pumpUntilFinished(object, *state);
   effect = object->reportedEffect(effect);
   object->Release();
@@ -519,6 +613,9 @@ void drag(const std::string &token, const std::wstring &relayText) {
                        state->cancelled ? "cancelled" :
                        effect & DROPEFFECT_COPY ? "copy" : "rejected";
   std::cout << "done\t" << token << '\t' << status << std::endl;
+  // A timed-out/cancelled read can leave late lines in the pipe. Exit this
+  // helper so the next gesture cannot consume a previous transfer's reply.
+  if (state->failed) ExitProcess(1);
 }
 
 bool checkDataObject() {
@@ -599,8 +696,37 @@ bool checkDataObject() {
 }
 } // namespace
 
+LRESULT CALLBACK probeWindow(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+  return message == WM_APP + 1 ? 42 : DefWindowProcW(window, message, wparam, lparam);
+}
+
+bool checkPipePump() {
+  const wchar_t *name = L"JayXTermPipePumpTest";
+  WNDCLASSW klass{}; klass.lpfnWndProc = probeWindow; klass.lpszClassName = name;
+  RegisterClassW(&klass);
+  HWND window = CreateWindowW(name, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+  std::atomic<bool> responsive{false};
+  std::thread probe([&] {
+    Sleep(100);
+    DWORD_PTR result = 0;
+    responsive = SendMessageTimeoutW(window, WM_APP + 1, 0, 0, SMTO_ABORTIFHUNG, 1000, &result) && result == 42;
+    std::cout << (responsive ? "responsive" : "blocked") << std::endl;
+  });
+  pipeLines = std::make_unique<PipeLines>();
+  DragState state; state.token = "pump-test";
+  const bool loaded = state.loadManifest();
+  probe.join();
+  pipeLines.reset(); DestroyWindow(window);
+  return loaded && responsive;
+}
+
 int main(int argc, char **argv) {
   if (FAILED(OleInitialize(nullptr))) return 1;
+  if (argc == 2 && std::strcmp(argv[1], "--pipe-pump-test") == 0) {
+    const bool success = checkPipePump();
+    OleUninitialize();
+    return success ? 0 : 1;
+  }
   if (argc == 2 && std::strcmp(argv[1], "--self-test") == 0) {
     const bool success = checkDataObject();
     std::cout << (success ? "PASS: Windows Shell drag data formats" : "FAIL: Windows Shell drag data formats") << std::endl;
@@ -608,11 +734,13 @@ int main(int argc, char **argv) {
     return success ? 0 : 1;
   }
   std::cout << "ready" << std::endl;
-  for (std::string line; std::getline(std::cin, line);) {
+  pipeLines = std::make_unique<PipeLines>();
+  for (std::string line; pipeLines->next(line);) {
     const auto command = fields(line);
     if ((command.size() == 2 || command.size() == 3) && command[0] == "drag")
       drag(command[1], command.size() == 3 ? wide(command[2]) : std::wstring());
   }
+  pipeLines.reset();
   OleUninitialize();
   return 0;
 }

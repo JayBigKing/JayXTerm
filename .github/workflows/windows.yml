@@ -30,6 +30,7 @@ jobs:
           JAYXTERM_CLIPBOARD_QA: '1'
           JAYXTERM_LOCAL_DRAG_QA: '1'
           JAYXTERM_WORKSPACE_QA: '1'
+          JAYXTERM_MULTIWINDOW_QA: '1'
           JAYXTERM_SESSION_EXCHANGE_QA: '1'
           JAYXTERM_SETTINGS_QA: '1'
           JAYXTERM_FEATURES_QA: '1'
@@ -45,6 +46,8 @@ jobs:
         run: npm run build:drag
       - name: Verify native drag data object
         run: node scripts/native-drag-check.cjs
+      - name: Verify drag thread remains responsive while SSH is delayed
+        run: node scripts/native-drag-pump-check.cjs
       - uses: actions/upload-artifact@v6
         if: github.event_name == 'workflow_dispatch'
         with:

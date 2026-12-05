@@ -116,17 +116,35 @@ function safeSessions() {
     .sessions.map(({ password, passphrase, ...s }) => ({ ...s, authType: s.authType || "password",
       hasPassword: !!password, hasPassphrase: !!passphrase }));
 }
-function request(message) {
+function request(message, { signal, onActivity } = {}) {
   return new Promise((resolve, reject) => {
     requireWorker();
+    if (signal?.aborted) return reject(new Error("文件传输已取消"));
     const rid = randomUUID();
-    const timer = ["upload", "download", "relay", "save-text", "remove"].includes(message.action)
-      ? null
-      : setTimeout(() => {
-          requests.delete(rid);
-          reject(new Error("文件操作超时"));
+    const transferring = ["upload", "download", "relay", "drag-manifest"].includes(message.action);
+    const done = callback => value => {
+      clearTimeout(entry.timer);
+      signal?.removeEventListener("abort", abort);
+      requests.delete(rid);
+      callback(value);
+    };
+    const entry = { resolve: done(resolve), reject: done(reject), timer: null, onActivity,
+      touch() {
+        if (["save-text", "remove"].includes(message.action)) return;
+        if (!transferring && entry.timer) return;
+        clearTimeout(entry.timer);
+        entry.timer = setTimeout(() => {
+          send({ type: "cancel-request", rid });
+          entry.reject(new Error(transferring ? "文件传输连续 30 秒无响应，已取消，可重试" : "文件操作超时"));
         }, 30000);
-    requests.set(rid, { resolve, reject, timer });
+      } };
+    const abort = () => {
+      send({ type: "cancel-request", rid });
+      entry.reject(new Error("文件传输已取消"));
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    entry.touch();
+    requests.set(rid, entry);
     send({ ...message, type: message.type || "sftp", rid });
   });
 }
@@ -159,7 +177,9 @@ app.whenReady().then(() => {
   });
   const nativeDrag = app.isPackaged
     ? path.join(process.resourcesPath, "jayxterm-drag.exe")
-    : path.join(__dirname, "../.codex-cache/build/native/jayxterm-drag.exe");
+    : process.env.JAYXTERM_QA && process.env.JAYXTERM_NATIVE_DRAG_HELPER
+      ? path.resolve(process.env.JAYXTERM_NATIVE_DRAG_HELPER)
+      : path.join(__dirname, "../.codex-cache/build/native/jayxterm-drag.exe");
   const dragHelper = !app.isPackaged && process.env.JAYXTERM_QA &&
       process.env.JAYXTERM_LOCAL_DRAG_QA === "1"
     ? {
@@ -216,6 +236,12 @@ app.whenReady().then(() => {
         m.error ? r.reject(new Error(m.error)) : r.resolve(m.result);
       }
       return;
+    }
+    if (m.type === "transfer-activity" || m.type === "progress") {
+      const entry = requests.get(m.rid);
+      entry?.touch();
+      entry?.onActivity?.();
+      if (m.type === "transfer-activity") return;
     }
     if (m.type === "hostkey") {
       const config = active.get(m.id);
@@ -779,7 +805,7 @@ async function uploadPaths(id, remote, paths) {
   return { files, bytes, skipped };
 }
 // Only the window owning the source connection can create a drag token.
-function createRemoteDrag(sender, id, remote) {
+function createRemoteDrag(sender, id, remote, requestedToken) {
   if (
     owners.get(id) !== sender.id ||
     states.get(id) !== "ready" ||
@@ -794,7 +820,8 @@ function createRemoteDrag(sender, id, remote) {
     if (drag.expires <= now) remoteDrags.delete(token);
   if (remoteDrags.size >= 128)
     remoteDrags.delete(remoteDrags.keys().next().value);
-  const token = randomUUID();
+  const token = requestedToken ?? randomUUID();
+  if (typeof token !== "string" || !/^[\da-f-]{36}$/.test(token) || remoteDrags.has(token)) return "";
   remoteDrags.set(token, {
     id,
     remote,
@@ -803,8 +830,8 @@ function createRemoteDrag(sender, id, remote) {
   });
   return token;
 }
-ipcMain.on("sftp:drag-token", (e, { id, path: remote }) => {
-  e.returnValue = createRemoteDrag(e.sender, id, remote);
+ipcMain.on("sftp:drag-token", (e, { id, path: remote, token }) => {
+  createRemoteDrag(e.sender, id, remote, token);
 });
 ipcMain.handle("sftp:relay", async (e, { id, path: directory, token }) => {
   ensureOwner(e.sender, id);

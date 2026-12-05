@@ -19,7 +19,8 @@ app.whenReady().then(async () => {
       <script>window.tokens=[];document.ondragover=e=>e.preventDefault();
       document.ondrop=e=>{e.preventDefault();tokens.push(e.dataTransfer.getData('text/plain'));};</script>`));
     win.show(); win.focus();
-    helper = spawn(path.resolve(".codex-cache/build/native/jayxterm-drag.exe"), [],
+    win.setAlwaysOnTop(true);
+    helper = spawn(path.resolve(process.argv[2] || ".codex-cache/build/native/jayxterm-drag.exe"), [],
       { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
     const lines = readline.createInterface({ input: helper.stdout, crlfDelay: Infinity });
     const received = [];
@@ -49,7 +50,10 @@ app.whenReady().then(async () => {
       await new Promise((resolve, reject) => {
         mouse.once("error", reject); mouse.once("exit", code => code === 0 ? resolve() : reject(Error("Mouse fixture failed")));
       });
-      assert.equal(await completed, action === "cancel" ? "cancelled" : "copy");
+      const status = await completed;
+      if (status !== (action === "cancel" ? "cancelled" : "copy"))
+        console.error({ action, status, received, tokens: await win.webContents.executeJavaScript("window.tokens"), bounds });
+      assert.equal(status, action === "cancel" ? "cancelled" : "copy");
     }
     assert.deepEqual(await win.webContents.executeJavaScript("window.tokens"), ["jayxterm-sftp:gesture-1"]);
     assert.ok(!received.some(line => /^(manifest|file)\t/.test(line)), "Internal drops must not read remote files");

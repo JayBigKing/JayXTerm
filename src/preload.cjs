@@ -8,6 +8,12 @@ contextBridge.exposeInMainWorld("api", {
   windows: () => ipcRenderer.invoke("windows:list"),
   focusWindow: (id) => ipcRenderer.invoke("windows:focus", id),
   moveTab: (s) => ipcRenderer.invoke("windows:move", s),
+  startTabDrag: (id) => {
+    const token = crypto.randomUUID();
+    ipcRenderer.send("windows:drag-start", { id, token });
+    return token;
+  },
+  dropTab: (token) => ipcRenderer.invoke("windows:drop-tab", token),
   tabMenu: (id) => ipcRenderer.invoke("windows:tab-menu", id),
   windowTitle: (name) => ipcRenderer.send("windows:title", name),
   windowTheme: (color) => ipcRenderer.send("window:theme", color),
@@ -74,7 +80,11 @@ contextBridge.exposeInMainWorld("api", {
       ...s,
       paths: Array.from(files, (file) => webUtils.getPathForFile(file)),
     }),
-  remoteDrag: (s) => ipcRenderer.sendSync("sftp:drag-token", s),
+  remoteDrag: (s) => {
+    const token = crypto.randomUUID();
+    ipcRenderer.send("sftp:drag-token", { ...s, token });
+    return token;
+  },
   relay: (s) => ipcRenderer.invoke("sftp:relay", s),
   transfer: (s) => ipcRenderer.invoke("sftp:transfer", s),
   onEvent: (callback) => {

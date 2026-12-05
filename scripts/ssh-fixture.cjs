@@ -20,6 +20,7 @@ function createFixture({ readline = false, publicKeys = [], allowPassword = true
   const deniedRemovals = new Set();
   const deniedReads = new Set();
   const listingDelays = new Map();
+  const stalledReads = new Set(), stalledWrites = new Set(), stalledListings = new Set();
   const sftpChannels = new Set();
   const clients = new Set();
   const { STATUS_CODE: S } = utils.sftp;
@@ -158,6 +159,7 @@ function createFixture({ readline = false, publicKeys = [], allowPassword = true
               ]),
             );
             s.on("OPENDIR", (id, p) => {
+              if (stalledListings.has(p)) return;
               const reply = () => deniedReads.has(p)
                 ? s.status(id, S.PERMISSION_DENIED)
                 : s.handle(id, handle({ path: p, read: false }));
@@ -232,12 +234,15 @@ function createFixture({ readline = false, publicKeys = [], allowPassword = true
               s.attrs(id, attrs(handles.get(h.toString("hex")).path)),
             );
             s.on("READ", (id, h, offset, length) => {
-              const data = files.get(handles.get(h.toString("hex")).path);
+              const remote = handles.get(h.toString("hex")).path;
+              if (stalledReads.has(remote)) return;
+              const data = files.get(remote);
               offset >= data.length
                 ? s.status(id, S.EOF)
                 : s.data(id, data.subarray(offset, offset + length));
             });
             s.on("WRITE", (id, h, offset, data) => {
+              if (stalledWrites.has(handles.get(h.toString("hex")).path)) return;
               const p = handles.get(h.toString("hex")).path,
                 old = files.get(p),
                 out = Buffer.alloc(Math.max(old.length, offset + data.length));
@@ -273,6 +278,7 @@ function createFixture({ readline = false, publicKeys = [], allowPassword = true
     deniedRemovals,
     deniedReads,
     listingDelays,
+    stalledReads, stalledWrites, stalledListings,
     async closeSftpChannels() {
       await Promise.all([...sftpChannels].map((channel) => new Promise((resolve) => {
         channel.once("close", resolve);

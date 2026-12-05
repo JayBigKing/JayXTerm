@@ -51,6 +51,7 @@
       "src/local-terminals.cjs",
       "src/ssh-worker.cjs",
       "src/ssh-keys.cjs",
+      "src/sftp-task.cjs",
       "src/remote-text.cjs",
       "src/editor-windows.cjs",
       "src/editor-preload.cjs",
