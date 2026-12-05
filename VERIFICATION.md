@@ -4,6 +4,7 @@
 
 - Windows CI 的两个密钥测试在写入私钥前失败。使用官方便携版 PowerShell 7.5.4 从本机启动 Node，复现 `Set-Acl` 的 `CouldNotAutoloadMatchingModule`：继承的 `PSModulePath` 指向 PowerShell Core 模块，但设置权限的子进程使用 Windows PowerShell 5.1。统一的保存失败提示掩盖了模块加载错误，并非目标目录不可写。
 - 仅为权限设置子进程指定其 5.1 自带模块目录，不修改用户或系统环境变量，保留写入私钥前设置当前用户专属 ACL 的流程。同一 PowerShell 7 启动方式修复后通过；增加携带不兼容权限模块的独立子进程测试，并用 OpenSSH 读取生成的私钥。从 PowerShell 7 执行与 CI 相同的 `scripts/windows.ps1 test`，57 项全部通过。
+- 远端重跑已通过 Windows 密钥测试，同时发现一次独立的 macOS 测试清理竞态：Finder 拖放回调返回后诊断日志仍在写入，删除临时目录时报 `ENOTEMPTY`。回调现等待自己的日志完成；原有失败下载检查同时断言最终诊断记录已写入，再清理测试目录。
 
 ## 2026-12-05：Windows 拖放阻塞与跨窗口标签
 

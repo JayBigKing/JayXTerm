@@ -101,6 +101,8 @@ test("Finder directory drop keeps its hierarchy and cleans up after a failed dow
   fail = true;
   const failure = path.join(f.destination, "failure");
   await f.arm("failure", true).write(failure, (error) => assert.match(error, /SFTP failed/));
+  const diagnostic = JSON.parse(await fs.readFile(path.join(f.destination, "diagnostics", "finder-drag-last.json"), "utf8"));
+  assert.equal(diagnostic.phase, "download-failed");
   await assert.rejects(fs.stat(failure), { code: "ENOENT" });
   assert.equal((await fs.readdir(f.destination)).some((name) => name.startsWith(".jayxterm-drop-")), false);
   assert.equal(f.busyTransfers.size, 0);
