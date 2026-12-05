@@ -1,5 +1,10 @@
 # 初版验证记录
 
+## 2026-12-05：PowerShell 7 启动时的私钥权限设置
+
+- Windows CI 的两个密钥测试在写入私钥前失败。使用官方便携版 PowerShell 7.5.4 从本机启动 Node，复现 `Set-Acl` 的 `CouldNotAutoloadMatchingModule`：继承的 `PSModulePath` 指向 PowerShell Core 模块，但设置权限的子进程使用 Windows PowerShell 5.1。统一的保存失败提示掩盖了模块加载错误，并非目标目录不可写。
+- 仅为权限设置子进程指定其 5.1 自带模块目录，不修改用户或系统环境变量，保留写入私钥前设置当前用户专属 ACL 的流程。同一 PowerShell 7 启动方式修复后通过；增加携带不兼容权限模块的独立子进程测试，并用 OpenSSH 读取生成的私钥。从 PowerShell 7 执行与 CI 相同的 `scripts/windows.ps1 test`，57 项全部通过。
+
 ## 2026-12-05：Windows 拖放阻塞与跨窗口标签
 
 - 定位到 Windows 辅助进程在 OLE 回调内同步读取管道，同时关联源窗口输入队列；等待 SSH 返回时无法处理 Windows 消息。改为专用线程读管道、OLE 线程等待时处理消息，取消或松键时解除输入队列关联。`scripts/native-drag-pump-check.cjs` 延迟目录回复并用跨线程同步消息探测响应；恢复旧同步读取方式的对照版本失败，修复版本通过。此检查复现了底层阻塞机制，不等同于完整复现所有用户现场的间歇性卡死。

@@ -18,9 +18,15 @@ $acl.SetAccessRuleProtection($true, $false)
 $rule = New-Object Security.AccessControl.FileSystemAccessRule($identity.User, 'FullControl', 'Allow')
 $acl.AddAccessRule($rule)
 Set-Acl -LiteralPath $env:JAYXTERM_PRIVATE_KEY_FILE -AclObject $acl`;
-  await promisify(execFile)(path.join(process.env.SystemRoot || "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe"),
+  const powershell = path.join(process.env.SystemRoot || "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe");
+  // PowerShell 7 can pass its Core-only modules through Node/Electron to 5.1.
+  // Set-Acl must load the Windows PowerShell module matching this executable.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
+  env.PSModulePath = path.join(path.dirname(powershell), "Modules");
+  env.JAYXTERM_PRIVATE_KEY_FILE = file;
+  await promisify(execFile)(powershell,
     ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], {
-      windowsHide: true, timeout: 15000, env: { ...process.env, JAYXTERM_PRIVATE_KEY_FILE: file },
+      windowsHide: true, timeout: 15000, env,
     });
 }
 

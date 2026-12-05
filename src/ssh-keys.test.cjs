@@ -52,6 +52,26 @@ test("generated Ed25519 and RSA keys interoperate with OpenSSH and protect exist
   assert.throws(() => keyPath("relative"), /绝对路径/);
 });
 
+test("Windows key permissions ignore incompatible modules inherited from the parent shell", { skip: process.platform !== "win32" }, async t => {
+  const dir = await folder(t);
+  const modules = path.join(dir, "modules");
+  const module = path.join(modules, "Microsoft.PowerShell.Security");
+  await fs.mkdir(module, { recursive: true });
+  await fs.writeFile(path.join(module, "Microsoft.PowerShell.Security.psd1"),
+    "@{ModuleVersion='7.0.0';RootModule='CoreOnly.psm1';FunctionsToExport=@('Set-Acl')}");
+  await fs.writeFile(path.join(module, "CoreOnly.psm1"), "throw 'This module requires PowerShell Core'");
+  const file = path.join(dir, "private");
+  execFileSync(process.execPath, ["-e", `
+    require(process.argv[1]).generateKey(process.argv[2]).catch(error => {
+      console.error(error.cause?.stderr || error.message); process.exitCode = 1;
+    });`, path.join(__dirname, "ssh-keys.cjs"), file], {
+    env: { ...process.env, PSModulePath: modules }, windowsHide: true, timeout: 20000,
+  });
+  const opened = await readKey(file);
+  const actual = execFileSync("ssh-keygen", ["-y", "-f", file], { encoding: "utf8", windowsHide: true });
+  assert.equal(actual.trim(), opened.publicKey);
+});
+
 test("private-key credentials stay separate from passwords and only retain a matching saved passphrase", async t => {
   const dir = await folder(t);
   const encryptedPath = path.join(dir, "encrypted");
