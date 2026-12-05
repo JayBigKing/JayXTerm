@@ -8,6 +8,12 @@ contextBridge.exposeInMainWorld("api", {
   windows: () => ipcRenderer.invoke("windows:list"),
   focusWindow: (id) => ipcRenderer.invoke("windows:focus", id),
   moveTab: (s) => ipcRenderer.invoke("windows:move", s),
+  startTabDrag: (id) => {
+    const token = crypto.randomUUID();
+    ipcRenderer.send("windows:drag-start", { id, token });
+    return token;
+  },
+  dropTab: (token) => ipcRenderer.invoke("windows:drop-tab", token),
   tabMenu: (id) => ipcRenderer.invoke("windows:tab-menu", id),
   windowTitle: (name) => ipcRenderer.send("windows:title", name),
   windowTheme: (color) => ipcRenderer.send("window:theme", color),
@@ -44,6 +50,12 @@ contextBridge.exposeInMainWorld("api", {
   fillQuickPassword: (selection) => ipcRenderer.invoke("password-vault:fill", selection),
   reveal: (id) => ipcRenderer.invoke("sessions:reveal", id),
   test: (s) => ipcRenderer.invoke("ssh:test", s),
+  authInfo: (id) => ipcRenderer.invoke("ssh:auth-info", id),
+  sshKeys: {
+    choose: () => ipcRenderer.invoke("ssh-keys:choose"),
+    generate: (options) => ipcRenderer.invoke("ssh-keys:generate", options),
+    copyPublic: (input) => ipcRenderer.invoke("ssh-keys:copy-public", input),
+  },
   encoding: (s) => ipcRenderer.invoke("ssh:encoding", s),
   save: (s) => ipcRenderer.invoke("sessions:save", s),
   remove: (id) => ipcRenderer.invoke("sessions:delete", id),
@@ -51,6 +63,11 @@ contextBridge.exposeInMainWorld("api", {
   duplicate: (s) => ipcRenderer.invoke("ssh:duplicate", s),
   send: (m) => ipcRenderer.send("ssh:send", m),
   list: (s) => ipcRenderer.invoke("sftp:list", s),
+  fileBookmarks: {
+    list: (id) => ipcRenderer.invoke("file-bookmarks:list", id),
+    save: (entry) => ipcRenderer.invoke("file-bookmarks:save", entry),
+    remove: (entry) => ipcRenderer.invoke("file-bookmarks:remove", entry),
+  },
   removeRemote: (s) => ipcRenderer.invoke("sftp:remove", s),
   shellDirectory: (id) => ipcRenderer.invoke("ssh:directory", id),
   localDragAvailable: () => ipcRenderer.invoke("local-drag:available"),
@@ -63,7 +80,11 @@ contextBridge.exposeInMainWorld("api", {
       ...s,
       paths: Array.from(files, (file) => webUtils.getPathForFile(file)),
     }),
-  remoteDrag: (s) => ipcRenderer.sendSync("sftp:drag-token", s),
+  remoteDrag: (s) => {
+    const token = crypto.randomUUID();
+    ipcRenderer.send("sftp:drag-token", { ...s, token });
+    return token;
+  },
   relay: (s) => ipcRenderer.invoke("sftp:relay", s),
   transfer: (s) => ipcRenderer.invoke("sftp:transfer", s),
   onEvent: (callback) => {

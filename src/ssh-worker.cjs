@@ -3,7 +3,9 @@ const { TerminalCodec } = require("./codec.cjs");
 const crypto = require("node:crypto");
 const { transferTree, relayTree, virtualDragManifest, previewRemoteRemoval, removeRemote } = require("./transfers.cjs");
 const { readRemoteText, saveRemoteText } = require("./remote-text.cjs");
+const { createSftpTask } = require("./sftp-task.cjs");
 const connections = new Map();
+const transferTasks = new Map();
 const send = (m) => process.connected && process.send(m);
 // OpenSSH forks both channel processes from its per-connection daemon. Only
 // read a directory if that daemon has exactly one interactive PTY child.
@@ -92,28 +94,36 @@ function getSftp(connection) {
 process.on("message", async (m) => {
   let c = connections.get(m.id);
   try {
+    if (m.type === "cancel-request") {
+      transferTasks.get(m.rid)?.task.cancel("文件传输无响应或已取消，请重试");
+      return;
+    }
     if (m.type === "duplicate") {
       const source = connections.get(m.source);
       if (!source?.stream || source.stream.destroyed) throw new Error("原 SSH 连接已断开");
       m = { ...m, type: "connect", config: { ...source.config, encoding: source.codec.encoding },
-        password: source.password };
+        ...source.auth };
     }
     if (m.type === "connect") {
       if (c) return;
       c = {
         client: new Client(),
         config: { ...m.config },
-        password: m.password,
+        auth: m.privateKey ? { privateKey: m.privateKey, passphrase: m.passphrase } : { password: m.password },
         pending: 0,
         codec: new TerminalCodec(m.config.encoding),
         size: { cols: m.cols || 100, rows: m.rows || 30 },
       };
       connections.set(m.id, c);
       const finish = () => {
+        for (const { task, ids } of transferTasks.values())
+          if (ids.includes(m.id)) task.cancel("SSH 已断开，文件传输已停止");
         if (connections.delete(m.id)) send({ type: "closed", id: m.id });
       };
       c.client.on("error", (e) => {
-        if (connections.has(m.id)) send({ type: "error", id: m.id, message: e.message });
+        const message = m.privateKey && /All configured authentication methods failed/.test(e.message)
+          ? "服务器未接受此 SSH 密钥，请确认公钥已添加到对应账户，并检查用户名" : e.message;
+        if (connections.has(m.id)) send({ type: "error", id: m.id, message });
       });
       c.client.on("close", finish);
       c.client.on("ready", () => {
@@ -175,7 +185,7 @@ process.on("message", async (m) => {
         host: m.config.host,
         port: m.config.port,
         username: m.config.username,
-        password: m.password,
+        ...c.auth,
         readyTimeout: 120000,
         keepaliveInterval: 15000,
         hostVerifier(key, callback) {
@@ -236,6 +246,33 @@ process.on("message", async (m) => {
     else if (m.type === "shell-directory") {
       send({ type: "result", rid: m.rid, result: await shellDirectory(c) });
     } else if (m.type === "sftp") {
+      if (["upload", "download", "relay", "drag-manifest"].includes(m.action)) {
+        if (c?.transferring) throw new Error("请等待当前传输完成");
+        if (!c?.stream) throw new Error("SSH 已断开");
+        let lastActivity = 0;
+        const task = createSftpTask(() => {
+          if (Date.now() - lastActivity < 500) return;
+          lastActivity = Date.now();
+          send({ type: "transfer-activity", rid: m.rid });
+        });
+        transferTasks.set(m.rid, { task, ids: [m.id, m.source].filter(Boolean) });
+        c.transferring = true;
+        try {
+          const target = await task.open(c);
+          const progress = progress => send({ type: "progress", id: m.id, rid: m.rid, ...progress });
+          const result = m.action === "drag-manifest"
+            ? await virtualDragManifest(target, m.path)
+            : m.action === "relay"
+              ? await relayTree(await task.open(connections.get(m.source)), target, m.from, m.path, m.sameServer, progress)
+              : await transferTree(target, m.action, m.local, m.path, progress, m.expectedFileSize);
+          send({ type: "result", rid: m.rid, result });
+        } finally {
+          transferTasks.delete(m.rid);
+          c.transferring = false;
+          task.close();
+        }
+        return;
+      }
       const s = await getSftp(c);
       let result;
       if (m.action === "read-text") {
@@ -246,35 +283,6 @@ process.on("message", async (m) => {
         result = await removeRemote(s, m.path, m.revision);
       } else if (m.action === "save-text") {
         result = await saveRemoteText(s, m.path, m.text, m.version, m.sourceEncoding, m.encoding, m.forceFormat);
-      } else if (m.action === "drag-manifest") {
-        result = await virtualDragManifest(s, m.path);
-      } else if (m.action === "relay") {
-        const source = await getSftp(connections.get(m.source));
-        result = await relayTree(
-          source,
-          s,
-          m.from,
-          m.path,
-          m.sameServer,
-          (progress) =>
-            send({ type: "progress", id: m.id, rid: m.rid, ...progress }),
-        );
-      } else if (m.action === "upload" || m.action === "download") {
-        if (c.transferring) throw new Error("请等待当前传输完成");
-        c.transferring = true;
-        try {
-          result = await transferTree(
-            s,
-            m.action,
-            m.local,
-            m.path,
-            (progress) =>
-              send({ type: "progress", id: m.id, rid: m.rid, ...progress }),
-            m.expectedFileSize,
-          );
-        } finally {
-          c.transferring = false;
-        }
       } else
         result = await new Promise((resolve, reject) => {
           const done = (e, r) => (e ? reject(e) : resolve(r));
@@ -306,6 +314,10 @@ process.on("message", async (m) => {
       send({ type: "result", rid: m.rid, result });
     }
   } catch (e) {
+    if (m.type === "connect") {
+      connections.delete(m.id);
+      c?.client.destroy();
+    }
     send({
       type: m.rid ? "result" : "error",
       rid: m.rid,

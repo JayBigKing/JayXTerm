@@ -6,6 +6,7 @@ const { domainToASCII } = require("node:url");
 const { crc32 } = require("node:zlib");
 const iconv = require("iconv-lite");
 const { validateSession } = require("./store.cjs");
+const { keyPath } = require("./ssh-keys.cjs");
 
 const maxConfig = 1024 * 1024;
 const maxArchive = 32 * maxConfig;
@@ -157,6 +158,7 @@ function parseOpenSsh(text, username = userInfo().username) {
       if (!args.length || (args.length > 1 && key !== "proxycommand"))
         throw new Error(`OpenSSH 配置第 ${i + 1} 行参数无效`);
       setSshOption(block.options, key, args.join(" "));
+      if (key === "identityfile") (block.identities ??= []).push(args[0]);
     }
   }
   return [...aliases].map(([alias, name]) => {
@@ -169,18 +171,31 @@ function parseOpenSsh(text, username = userInfo().username) {
     const unsupported = [...settings].find(([key, value]) => {
       if (!Object.hasOwn(sshLabels, key)) return false;
       const normalized = value.toLowerCase();
-      if (key === "passwordauthentication") return normalized === "no";
-      if (key === "preferredauthentications") return !normalized.split(",").includes("password");
+      const identity = settings.get("identityfile");
+      const hasKey = identity && identity.toLowerCase() !== "none";
+      if (key === "identityfile") return false;
+      if (key === "passwordauthentication") return normalized === "no" && !hasKey;
+      if (key === "preferredauthentications") return !normalized.split(",").includes(hasKey ? "publickey" : "password");
       if (key === "canonicalizehostname") return normalized !== "no";
       return normalized !== "none";
     });
     if (unsupported)
       return { name, reason: "需要当前版本不支持的 " + sshLabels[unsupported[0]] + " 设置" };
     try {
-      return connection({
+      const result = connection({
         name, host: (settings.get("hostname") ?? name).replaceAll("%h", name),
         port: settings.get("port"), username: settings.get("user") ?? username, encoding: "utf-8",
       });
+      const identities = blocks.filter(block => applies(alias, block.patterns))
+        .flatMap(block => block.identities || []).filter(value => value.toLowerCase() !== "none");
+      if (identities.length > 1) throw new Error("包含多个 IdentityFile，请保留本次连接使用的一把私钥");
+      const identity = settings.get("identityfile");
+      if (identity && identity.toLowerCase() !== "none") {
+        if (identity.includes("%") || identity.includes("${")) throw new Error("请将 IdentityFile 展开为本机绝对路径或 ~/ 路径");
+        result.authType = "key";
+        result.privateKeyPath = keyPath(identity);
+      }
+      return result;
     } catch (error) {
       return { name, reason: error.message };
     }
@@ -284,10 +299,11 @@ function endpoint(session) {
 
 function previewImport(rows, sessions) {
   const byEndpoint = new Map();
-  for (const { id, name, group, host, port, username, encoding, password } of sessions) {
+  for (const { id, name, group, host, port, username, encoding, password, authType, passphrase } of sessions) {
     const key = endpoint({ host, port, username });
     if (!byEndpoint.has(key)) byEndpoint.set(key, []);
-    byEndpoint.get(key).push({ id, name, group, encoding, hasPassword: Boolean(password) });
+    byEndpoint.get(key).push({ id, name, group, encoding, authType: authType || "password",
+      hasPassword: Boolean(password), hasPassphrase: Boolean(passphrase) });
   }
   const incoming = new Set();
   return rows.map((row) => {
@@ -340,7 +356,15 @@ function exportOpenSsh(sessions) {
     let alias = base;
     for (let suffix = 2; used.has(alias); suffix++) alias = base + "-" + suffix;
     used.add(alias);
-    blocks.push(`Host ${alias}\n    HostName ${host}\n    Port ${session.port}\n    User ${quote(session.username)}\n`);
+    let identity = "";
+    if (session.authType === "key") {
+      try {
+        const file = keyPath(session.privateKeyPath).replace(/\\/g, "/");
+        if (file.includes("%") || file.includes("${")) continue;
+        identity = `    IdentityFile ${quote(file)}\n    IdentitiesOnly yes\n`;
+      } catch { continue; }
+    }
+    blocks.push(`Host ${alias}\n    HostName ${host}\n    Port ${session.port}\n    User ${quote(session.username)}\n${identity}`);
   }
   return { text: blocks.join("\n"), count: blocks.length, skipped: sessions.length - blocks.length };
 }

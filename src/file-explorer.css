@@ -1,0 +1,61 @@
+.sidebar-resize {
+  flex: 0 0 5px;
+  cursor: col-resize;
+  background: var(--page-bg);
+  touch-action: none;
+  position: relative;
+  z-index: 2;
+}
+.sidebar-resize:hover, .sidebar-resize:focus-visible, .resizing-sidebar .sidebar-resize {
+  background: var(--accent-fill);
+  outline: 1px solid var(--accent);
+}
+.resizing-sidebar, .resizing-sidebar * { cursor: col-resize !important; user-select: none !important; }
+.explorer-tools { flex: 0 1 auto; min-height: 0; overflow: auto; }
+.explorer-toolbar { display: flex; align-items: center; gap: 3px; padding: 4px 9px 7px; }
+.explorer-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; }
+.explorer-tools button { color: inherit; }
+.explorer-toolbar .explorer-button, .explorer-address .explorer-button {
+  background: transparent;
+  border-color: transparent;
+  padding: 5px;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 4px;
+}
+.explorer-toolbar [data-action="pin"] { margin-left: auto; font-size: 11px; padding-inline: 7px; }
+.explorer-toolbar [aria-pressed="true"] { color: var(--accent); background: var(--accent-fill); }
+.explorer-button svg { width: 17px; height: 17px; flex: none; }
+.explorer-tools button:disabled { opacity: .38; cursor: default; }
+.explorer-tools button:not(:disabled):hover { background: var(--page-selection); }
+.explorer-address.pathbar { margin: 0 10px 8px; gap: 0; border: 1px solid var(--page-line); border-radius: 5px; min-height: 30px; background: var(--surface); }
+.explorer-address [hidden] { display: none; }
+.explorer-breadcrumbs { display: flex; align-items: center; gap: 1px; flex: 1; min-width: 0; overflow: auto; scrollbar-width: none; padding: 2px; font-size: 11px; }
+.explorer-breadcrumbs:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.explorer-breadcrumbs > span:only-child { padding: 0 5px; color: var(--page-muted); white-space: nowrap; }
+.explorer-address .breadcrumb { background: transparent; border: 0; border-radius: 3px; padding: 4px 5px; flex: none; white-space: nowrap; font-size: 11px; }
+.breadcrumb-separator { color: var(--page-muted); }
+.explorer-address .explorer-path-input { padding: 4px 6px; border: 0; background: transparent; border-radius: 4px; font-size: 12px; }
+.explorer-address .explorer-go { border: 0; padding: 3px 8px; background: transparent; }
+.explorer-quick { margin: 0 10px 5px; border-bottom: 1px solid var(--page-line); padding-bottom: 5px; }
+.explorer-quick summary { color: var(--page-muted); font-size: 11px; font-weight: 600; cursor: pointer; padding: 5px 2px; user-select: none; }
+.explorer-shortcuts { max-height: min(180px, 24vh); overflow: auto; padding: 2px 0; }
+.explorer-shortcut { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.explorer-shortcut .shortcut-open { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; border: 0; background: transparent; padding: 5px 6px; border-radius: 4px; font-size: 11px; text-align: left; }
+.shortcut-open > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shortcut-open .file-icon { display: flex; width: 16px; height: 16px; flex: none; color: var(--warning); }
+.shortcut-open[aria-current] { background: var(--page-selection); }
+.explorer-shortcut > .explorer-button { border: 0; background: transparent; padding: 4px; border-radius: 4px; color: var(--page-muted); }
+.explorer-shortcut > .explorer-button svg { width: 13px; height: 13px; }
+.bookmark-editor { display: flex; gap: 2px; padding: 2px 0; width: 100%; }
+.bookmark-editor input { padding: 4px; font-size: 11px; }
+.bookmark-editor button { padding: 3px 4px; font-size: 10px; white-space: nowrap; }
+.bookmark-retry { border: 0; font-size: 11px; padding: 4px; background: transparent; }
+.explorer-notice { margin: 0 12px 5px; font-size: 11px; color: var(--page-muted); overflow-wrap: anywhere; }
+.explorer-notice.error { color: var(--danger); }
+.workspace-files { --page-line: var(--line); --page-selection: var(--hover); }
+.workspace-files .explorer-toolbar { padding-top: 8px; }
+.workspace-files .explorer-tools { flex-shrink: 1; }
+.files .file-list, .workspace-files .file-list { border-top: 1px solid var(--page-line); }
+.file-row { min-height: 30px; border-radius: 3px; }
+.sidebar .file-row .file-icon[data-file-kind="folder"] { color: var(--warning); }

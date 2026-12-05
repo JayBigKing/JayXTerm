@@ -9,7 +9,7 @@ process.env.JAYXTERM_QA = "1";
 app.on("browser-window-created", (_event, win) => {
   win.webContents.setBackgroundThrottling(false);
 });
-for (const name of ["sessions.json", "settings.json", "quick-passwords.json"])
+for (const name of ["sessions.json", "settings.json", "quick-passwords.json", "file-bookmarks.json"])
   fs.rmSync(path.resolve(".codex-cache/qa/profile", name), { force: true });
 // Capture only this test application's worker for the final crash regression.
 const childProcess = require("node:child_process");
@@ -103,6 +103,7 @@ app.whenReady().then(async () => {
       "document.querySelector('#editor-cancel').click()",
     );
     markStage("SSH/SFTP workspace and terminal sizing");
+    await runCheck("SSH key authentication", "./ssh-key-check.cjs", w);
     await w.webContents.executeJavaScript(`(async()=>{
       document.querySelector('#new').click();
       const f=document.querySelector('#session-form');
@@ -153,8 +154,10 @@ app.whenReady().then(async () => {
       await runCheck("clipboard", "./clipboard-check.cjs", w, fixture);
     if (process.env.JAYXTERM_EDITOR_QA === "1")
       await runCheck("remote editor", "./remote-editor-check.cjs", w, fixture);
-    if (process.env.JAYXTERM_LOCAL_DRAG_QA === "1")
+    if (process.env.JAYXTERM_LOCAL_DRAG_QA === "1") {
       await runCheck("local drag", "./local-drag-check.cjs", w, fixture);
+      await runCheck("SFTP inactivity timeout and recovery", "./sftp-timeout-check.cjs", w, fixture);
+    }
     if (process.env.JAYXTERM_READLINE_QA === "1")
       await runCheck("readline", "./readline-check.cjs", w, fixture);
     if (process.env.JAYXTERM_VIM_QA === "1")
@@ -346,6 +349,9 @@ app.whenReady().then(async () => {
       ) !== "directory UI round trip"
     )
       throw new Error("Downloaded bytes differ");
+    await runCheck("file explorer navigation and quick access", "./file-explorer-check.cjs", w, fixture);
+    if (process.env.JAYXTERM_MULTIWINDOW_QA === "1")
+      await runCheck("cross-window tab drag", "./tab-drag-check.cjs", w, fixture);
     if (process.env.JAYXTERM_MULTIWINDOW_QA === "1")
       await runCheck("multiple windows", "./multiwindow-check.cjs", w, fixture);
     if (process.env.JAYXTERM_WORKSPACE_QA === "1")

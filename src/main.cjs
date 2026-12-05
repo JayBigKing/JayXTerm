@@ -20,8 +20,10 @@ const { existsSync } = require("node:fs");
 const { fork } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { openStore, validateSession } = require("./store.cjs");
+const { readKey, generateKey, credentials, persistAuth, savedPassphrase } = require("./ssh-keys.cjs");
 const { openAppSettings, validBackground } = require("./app-settings.cjs");
 const { openPasswordVault } = require("./password-vault.cjs");
+const { openFileBookmarks } = require("./file-bookmarks.cjs");
 const { createTheme } = require("./theme.mjs");
 const { readImport, previewImport, applyImport, exportOpenSsh } = require("./session-exchange.cjs");
 // Deliberately use software rendering as the initial performance baseline.
@@ -47,7 +49,7 @@ if (!app.isPackaged) {
     ),
   );
 }
-let window, worker, store, workspace, localTerminals;
+let window, worker, store, workspace, localTerminals, fileBookmarks;
 const owners = new Map(),
   states = new Map(),
   busyTransfers = new Set();
@@ -111,25 +113,45 @@ function requireWorker() {
 function safeSessions() {
   return store
     .get()
-    .sessions.map(({ password, ...s }) => ({ ...s, hasPassword: !!password }));
+    .sessions.map(({ password, passphrase, ...s }) => ({ ...s, authType: s.authType || "password",
+      hasPassword: !!password, hasPassphrase: !!passphrase }));
 }
-function request(message) {
+function request(message, { signal, onActivity } = {}) {
   return new Promise((resolve, reject) => {
     requireWorker();
+    if (signal?.aborted) return reject(new Error("文件传输已取消"));
     const rid = randomUUID();
-    const timer = ["upload", "download", "relay", "save-text", "remove"].includes(message.action)
-      ? null
-      : setTimeout(() => {
-          requests.delete(rid);
-          reject(new Error("文件操作超时"));
+    const transferring = ["upload", "download", "relay", "drag-manifest"].includes(message.action);
+    const done = callback => value => {
+      clearTimeout(entry.timer);
+      signal?.removeEventListener("abort", abort);
+      requests.delete(rid);
+      callback(value);
+    };
+    const entry = { resolve: done(resolve), reject: done(reject), timer: null, onActivity,
+      touch() {
+        if (["save-text", "remove"].includes(message.action)) return;
+        if (!transferring && entry.timer) return;
+        clearTimeout(entry.timer);
+        entry.timer = setTimeout(() => {
+          send({ type: "cancel-request", rid });
+          entry.reject(new Error(transferring ? "文件传输连续 30 秒无响应，已取消，可重试" : "文件操作超时"));
         }, 30000);
-    requests.set(rid, { resolve, reject, timer });
+      } };
+    const abort = () => {
+      send({ type: "cancel-request", rid });
+      entry.reject(new Error("文件传输已取消"));
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    entry.touch();
+    requests.set(rid, entry);
     send({ ...message, type: message.type || "sftp", rid });
   });
 }
 app.whenReady().then(() => {
   if (!hasInstanceLock) return;
   store = openStore(path.join(app.getPath("userData"), "sessions.json"));
+  fileBookmarks = openFileBookmarks(path.join(app.getPath("userData"), "file-bookmarks.json"));
   worker = fork(path.join(__dirname, "ssh-worker.cjs"), [], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
     stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -155,7 +177,9 @@ app.whenReady().then(() => {
   });
   const nativeDrag = app.isPackaged
     ? path.join(process.resourcesPath, "jayxterm-drag.exe")
-    : path.join(__dirname, "../.codex-cache/build/native/jayxterm-drag.exe");
+    : process.env.JAYXTERM_QA && process.env.JAYXTERM_NATIVE_DRAG_HELPER
+      ? path.resolve(process.env.JAYXTERM_NATIVE_DRAG_HELPER)
+      : path.join(__dirname, "../.codex-cache/build/native/jayxterm-drag.exe");
   const dragHelper = !app.isPackaged && process.env.JAYXTERM_QA &&
       process.env.JAYXTERM_LOCAL_DRAG_QA === "1"
     ? {
@@ -212,6 +236,12 @@ app.whenReady().then(() => {
         m.error ? r.reject(new Error(m.error)) : r.resolve(m.result);
       }
       return;
+    }
+    if (m.type === "transfer-activity" || m.type === "progress") {
+      const entry = requests.get(m.rid);
+      entry?.touch();
+      entry?.onActivity?.();
+      if (m.type === "transfer-activity") return;
     }
     if (m.type === "hostkey") {
       const config = active.get(m.id);
@@ -299,6 +329,52 @@ ipcMain.handle("clipboard:menu", (e, { id, hasSelection, canPaste }) => {
   ]).popup({ window: win });
 });
 ipcMain.handle("sessions:list", () => safeSessions());
+function requireKeyWindow(event) {
+  if (!workspace?.get(event.sender.id) || event.senderFrame !== event.sender.mainFrame)
+    throw new Error("请在工作台中管理 SSH 密钥");
+  return BrowserWindow.fromWebContents(event.sender);
+}
+ipcMain.handle("ssh-keys:choose", async event => {
+  const result = await dialog.showOpenDialog(requireKeyWindow(event), {
+    title: "选择 SSH 私钥（不要选择 .pub 公钥）", properties: ["openFile"],
+  });
+  if (result.canceled) return null;
+  const key = await readKey(result.filePaths[0], "", true);
+  return { path: key.path, encrypted: key.encrypted };
+});
+let generatingKey = false;
+ipcMain.handle("ssh-keys:generate", async (event, options) => {
+  const parent = requireKeyWindow(event);
+  if (generatingKey) throw new Error("正在生成密钥，请稍候");
+  generatingKey = true;
+  try {
+    const folder = path.join(app.getPath("home"), ".ssh");
+    await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+    const result = await dialog.showSaveDialog(parent, {
+      title: "保存新私钥（同目录自动生成 .pub 公钥）",
+      defaultPath: path.join(folder, options?.type === "rsa" ? "id_rsa_jayxterm" : "id_ed25519_jayxterm"),
+    });
+    if (result.canceled) return null;
+    return await generateKey(result.filePath, options);
+  } finally { generatingKey = false; }
+});
+ipcMain.handle("ssh-keys:copy-public", async (event, input) => {
+  requireKeyWindow(event);
+  const previous = store.get().sessions.find(s => s.id === input.id);
+  const key = await readKey(input.privateKeyPath,
+    input.passphrase || savedPassphrase(input, previous, safeStorage));
+  clipboard.writeText(key.publicKey);
+  return { fingerprint: key.fingerprint };
+});
+ipcMain.handle("ssh:auth-info", async (event, sessionId) => {
+  requireKeyWindow(event);
+  requireWorker();
+  const s = store.get().sessions.find(s => s.id === sessionId);
+  if (!s) throw new Error("会话不存在");
+  if (s.authType !== "key") return { needsSecret: !s.password };
+  const key = await readKey(s.privateKeyPath, "", true);
+  return { needsSecret: key.encrypted && !s.passphrase };
+});
 const pendingImports = new WeakMap();
 ipcMain.handle("sessions:import-preview", async (event, format) => {
   if (format !== "xshell" && format !== "ssh") throw new Error("未知的会话导入格式");
@@ -469,21 +545,24 @@ ipcMain.handle("password-vault:fill", (event, { id, passwordId }) => {
   send({ type: "input", id, data: vault.reveal(passwordId) + "\r" });
   return true;
 });
-ipcMain.handle("ssh:test", (e, input) => {
+ipcMain.handle("ssh:test", async (e, input) => {
+  requireKeyWindow(e);
   requireWorker();
   const config = validateSession({
     ...input,
     name: String(input.name || "").trim() || "测试连接",
   });
-  const password = input.password || storedPassword(input.id);
+  const auth = await credentials(config, input, store.get().sessions.find(s => s.id === input.id), safeStorage);
+  requireKeyWindow(e);
+  requireWorker();
   const id = randomUUID();
   active.set(id, config);
   owners.set(id, e.sender.id);
-  if (input.password && appSettings.describe().saveHistory) pendingPasswords.set(id, input.password);
+  if (config.authType !== "key" && input.password && appSettings.describe().saveHistory) pendingPasswords.set(id, input.password);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => finishTest(id, "测试连接超时"), 120000);
     tests.set(id, { resolve, reject, timer });
-    send({ type: "connect", id, config, password, test: true });
+    send({ type: "connect", id, config, ...auth, test: true });
   });
 });
 ipcMain.handle("ssh:encoding", async (e, { id, encoding }) => {
@@ -502,37 +581,56 @@ ipcMain.handle("ssh:encoding", async (e, { id, encoding }) => {
   workspace.broadcast({ type: "sessions-changed" }, e.sender.id);
   return result;
 });
-ipcMain.handle("sessions:save", (e, input) => {
-  const d = store.get();
-  const old = d.sessions.find((x) => x.id === input.id);
+ipcMain.handle("sessions:save", async (e, input) => {
+  const old = store.get().sessions.find((x) => x.id === input.id);
   const s = validateSession({ ...input,
     encoding: input.encoding ?? old?.encoding ?? appSettings.describe().defaultEncoding });
-  if (input.remember) {
-    if (
-      !safeStorage.isEncryptionAvailable() ||
-      (process.platform === "linux" &&
-        safeStorage.getSelectedStorageBackend() === "basic_text")
-    )
-      throw new Error("系统安全存储不可用，无法保存密码");
-    s.password = input.password
-      ? safeStorage.encryptString(input.password).toString("base64")
-      : old?.password;
-  }
+  await persistAuth(s, input, old, safeStorage);
+  const d = store.get();
+  if (d.sessions.find(x => x.id === input.id) !== old) throw new Error("会话已在其他窗口修改，请重新打开后保存");
   store.write({
     ...d,
     sessions: [...d.sessions.filter((x) => x.id !== s.id), s],
   });
-  recordPassword(input.password, BrowserWindow.fromWebContents(e.sender));
+  if (s.authType !== "key") recordPassword(input.password, BrowserWindow.fromWebContents(e.sender));
   workspace.broadcast({ type: "sessions-changed" }, e.sender.id);
   return safeSessions();
 });
 ipcMain.handle("sessions:delete", (e, id) => {
   const d = store.get();
   store.write({ ...d, sessions: d.sessions.filter((s) => s.id !== id) });
+  fileBookmarks.removeSession(id);
   workspace.broadcast({ type: "sessions-changed" }, e.sender.id);
   return safeSessions();
 });
-ipcMain.handle("ssh:connect", (e, { sessionId, password, encoding, cols, rows, replacing }) => {
+
+function bookmarkSession(event, { sessionId, connectionId } = {}) {
+  if (!workspace?.get(event.sender.id) || event.senderFrame !== event.sender.mainFrame)
+    throw new Error("请在工作台中管理快速访问");
+  const session = store.get().sessions.find(item => item.id === sessionId);
+  if (!session) throw new Error("原会话已删除，请重新连接会话");
+  const connection = active.get(connectionId);
+  if (connectionId && !connection) throw new Error("连接已关闭，请重新连接后管理快速访问");
+  if (connection) {
+    workspace.assertOwner(event.sender, connectionId);
+    if (connection.id !== sessionId) throw new Error("连接与会话不匹配");
+    return connection;
+  }
+  return session;
+}
+ipcMain.handle("file-bookmarks:list", (event, input) => fileBookmarks.list(bookmarkSession(event, input)));
+ipcMain.handle("file-bookmarks:save", (event, input = {}) => {
+  const result = fileBookmarks.save(bookmarkSession(event, input), input);
+  workspace.broadcast({ type: "file-bookmarks-changed", sessionId: input.sessionId });
+  return result;
+});
+ipcMain.handle("file-bookmarks:remove", (event, input = {}) => {
+  const result = fileBookmarks.remove(bookmarkSession(event, input), input.path);
+  workspace.broadcast({ type: "file-bookmarks-changed", sessionId: input.sessionId });
+  return result;
+});
+ipcMain.handle("ssh:connect", async (e, { sessionId, password, passphrase, encoding, cols, rows, replacing }) => {
+  requireKeyWindow(e);
   requireWorker();
   if (replacing) {
     ensureOwner(e.sender, replacing);
@@ -543,12 +641,15 @@ ipcMain.handle("ssh:connect", (e, { sessionId, password, encoding, cols, rows, r
   const s = store.get().sessions.find((s) => s.id === sessionId);
   if (!s) throw new Error("会话不存在");
   const id = randomUUID();
-  const secret = password || decryptSessionPassword(s.password);
+  const auth = await credentials(s, { password, passphrase }, s, safeStorage);
+  requireKeyWindow(e);
+  requireWorker();
+  if (replacing) ensureOwner(e.sender, replacing);
   const config = { ...s, encoding: normalizeEncoding(encoding ?? s.encoding) };
   active.set(id, config);
   owners.set(id, e.sender.id);
   states.set(id, "connecting");
-  if (password && appSettings.describe().saveHistory) pendingPasswords.set(id, password);
+  if (s.authType !== "key" && password && appSettings.describe().saveHistory) pendingPasswords.set(id, password);
   const connection = {
     type: "connect",
     id,
@@ -558,7 +659,7 @@ ipcMain.handle("ssh:connect", (e, { sessionId, password, encoding, cols, rows, r
       username: s.username,
       encoding: config.encoding,
     },
-    password: secret,
+    ...auth,
     cols,
     rows,
   };
@@ -704,7 +805,7 @@ async function uploadPaths(id, remote, paths) {
   return { files, bytes, skipped };
 }
 // Only the window owning the source connection can create a drag token.
-function createRemoteDrag(sender, id, remote) {
+function createRemoteDrag(sender, id, remote, requestedToken) {
   if (
     owners.get(id) !== sender.id ||
     states.get(id) !== "ready" ||
@@ -719,7 +820,8 @@ function createRemoteDrag(sender, id, remote) {
     if (drag.expires <= now) remoteDrags.delete(token);
   if (remoteDrags.size >= 128)
     remoteDrags.delete(remoteDrags.keys().next().value);
-  const token = randomUUID();
+  const token = requestedToken ?? randomUUID();
+  if (typeof token !== "string" || !/^[\da-f-]{36}$/.test(token) || remoteDrags.has(token)) return "";
   remoteDrags.set(token, {
     id,
     remote,
@@ -728,8 +830,8 @@ function createRemoteDrag(sender, id, remote) {
   });
   return token;
 }
-ipcMain.on("sftp:drag-token", (e, { id, path: remote }) => {
-  e.returnValue = createRemoteDrag(e.sender, id, remote);
+ipcMain.on("sftp:drag-token", (e, { id, path: remote, token }) => {
+  createRemoteDrag(e.sender, id, remote, token);
 });
 ipcMain.handle("sftp:relay", async (e, { id, path: directory, token }) => {
   ensureOwner(e.sender, id);

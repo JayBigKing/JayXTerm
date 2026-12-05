@@ -112,3 +112,27 @@ test("explicit updates retain credentials and encoding; export creates unique sa
   assert.doesNotMatch(exported.text, /encrypted|gbk/);
   assert.equal(parseOpenSsh(exported.text).length, 2);
 });
+
+test("OpenSSH key sessions import/export a single explicit identity without exposing secrets", () => {
+  const file = path.resolve(".codex-cache/tmp/work key").replace(/\\/g, "/");
+  const config = `Host work\n HostName server.internal\n User dev\n Port 2200\n IdentityFile "${file}"\n PasswordAuthentication no\n PreferredAuthentications publickey\n`;
+  const [row] = parseOpenSsh(config);
+  assert.equal(row.authType, "key");
+  assert.equal(row.privateKeyPath, path.normalize(file));
+  const preview = previewImport([row], []);
+  const session = applyImport(preview, [], ["add"]).sessions[0];
+  const output = exportOpenSsh([{ ...session, passphrase: "encrypted-secret" }]);
+  assert.equal(output.count, 1);
+  assert.match(output.text, /IdentityFile/);
+  assert.doesNotMatch(output.text, /encrypted-secret|passphrase/);
+  assert.equal(parseOpenSsh(output.text)[0].privateKeyPath, path.normalize(file));
+  assert.match(parseOpenSsh(config + ` IdentityFile "${file}-other"\n`)[0].reason, /多个 IdentityFile/);
+  assert.match(parseOpenSsh(config.replace(file, "%d/.ssh/key"))[0].reason, /展开/);
+  assert.match(parseOpenSsh(config.replace(file, "relative-key"))[0].reason, /绝对路径/);
+  const old = { ...session, passphrase: "encrypted-secret" };
+  const update = previewImport([{ ...row, name: "renamed" }], [old]);
+  assert.doesNotMatch(JSON.stringify(update), /encrypted-secret/);
+  const updated = applyImport(update, [old], ["update:" + old.id]).sessions[0];
+  assert.equal(updated.passphrase, old.passphrase);
+  assert.equal(updated.privateKeyPath, old.privateKeyPath);
+});

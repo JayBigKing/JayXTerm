@@ -84,16 +84,8 @@
             <div class="file-heading">
               <strong>远程文件</strong><span id="focused-sftp">SFTP</span>
             </div>
-            <form id="path-form" class="pathbar">
-              <button type="button" id="up" title="上一级">↑</button
-              ><input id="remote-path" value="." aria-label="远程目录" /><button
-                title="打开目录"
-              >
-                ↵
-              </button>
-            </form>
+            <div id="file-explorer-tools"></div>
             <div class="file-actions">
-              <button id="refresh">↻ 刷新</button>
               <button id="upload" popovertarget="upload-options">↑ 上传 ▾</button>
               <div
                 id="upload-options"
@@ -114,6 +106,7 @@
             </div>
           </aside>
         </aside>
+        <div id="sidebar-resize" class="sidebar-resize" role="separator" tabindex="0" aria-label="调整左侧栏宽度" aria-orientation="vertical" aria-valuemin="224" title="拖动调整宽度，双击恢复默认"></div>
         <main>
           <form id="terminal-search" class="terminal-search" role="search" aria-label="搜索当前终端" hidden>
             <input id="terminal-search-input" type="search" placeholder="搜索当前终端及历史输出" aria-label="终端搜索内容" autocomplete="off" maxlength="1000" />
@@ -334,6 +327,22 @@ ABC xyz 0123456789 │ 中文字体预览，。！？</pre>
             </div>
           </div>
         </div>
+        <label>认证方式<select name="authType" id="session-auth-type">
+          <option value="password">密码</option><option value="key">SSH 密钥</option>
+        </select></label>
+        <div id="session-key-fields" hidden>
+          <label>私钥文件<input name="privateKeyPath" readonly placeholder="选择本机私钥，或生成一对新密钥" /></label>
+          <div class="key-actions">
+            <button type="button" id="choose-private-key">选择私钥…</button>
+            <button type="button" id="generate-private-key">生成密钥…</button>
+            <button type="button" id="copy-public-key">复制公钥</button>
+          </div>
+          <p class="form-note">将公钥添加到服务器或平台的 SSH 密钥页面。私钥保留在本机，不要上传；会话只记录文件路径。</p>
+          <label>私钥保护口令<input name="passphrase" type="password" autocomplete="new-password" placeholder="私钥未加密时留空" /></label>
+          <label class="check"><input name="rememberPassphrase" type="checkbox" />在此电脑加密保存保护口令</label>
+          <p id="session-key-status" role="status"></p>
+        </div>
+        <div id="session-password-fields">
         <label
           >密码
           <div class="password-field">
@@ -350,31 +359,37 @@ ABC xyz 0123456789 │ 中文字体预览，。！？</pre>
         ><label
           >历史密码<select id="session-password-history" aria-label="历史密码" disabled>
             <option value="">无密码记录</option>
-          </select></label
-        ><label
+          </select></label>
+        <label class="check"><input name="remember" type="checkbox" checked />在此电脑加密保存密码</label>
+        <p class="form-note">Windows 使用 DPAPI 加密；不上传密码。编辑时留空可保留已保存密码，取消勾选可移除。</p>
+        </div>
+        <label
           >终端编码<select name="encoding">
             <option value="utf-8">UTF-8（新系统）</option>
             <option value="gbk">GBK / CP936（旧系统）</option>
             <option value="gb2312">GB2312</option>
-          </select></label
-        ><label class="check"
-          ><input
-            name="remember"
-            type="checkbox"
-            checked
-          />在此电脑加密保存密码</label
-        >
-        <p class="form-note">
-          Windows 使用 DPAPI
-          加密；不上传密码。编辑时留空可保留已保存密码，取消勾选可移除。
-        </p>
+          </select></label>
         <div class="dialog-actions">
           <button type="button" id="test-connection">测试连接</button
           ><button type="button" id="editor-cancel">取消</button
-          ><button class="primary" type="submit">保存会话</button>
+          ><button type="submit">保存会话</button>
+          <button class="primary" type="submit" id="save-and-connect">保存并连接</button>
         </div>
         <p id="test-status" role="status"></p>
         <p id="form-error" class="error"></p>
+      </form>
+    </dialog>
+    <dialog id="key-generator">
+      <form id="key-generator-form">
+        <h2>生成 SSH 密钥</h2>
+        <p>生成后选择保存位置，再复制公钥到服务器或平台。</p>
+        <label>密钥类型<select name="type"><option value="ed25519">Ed25519（推荐）</option><option value="rsa">RSA 4096（兼容部分内网平台）</option></select></label>
+        <label>备注（选填）<input name="comment" maxlength="200" placeholder="例如：工作电脑" /></label>
+        <label>私钥保护口令<input name="passphrase" type="password" autocomplete="new-password" maxlength="4096" /></label>
+        <label>再次输入保护口令<input name="confirmation" type="password" autocomplete="new-password" maxlength="4096" /></label>
+        <p class="form-note">建议设置保护口令；留空会生成未加密的私钥。已有文件不会被覆盖。</p>
+        <p id="key-generator-status" role="status"></p>
+        <div class="dialog-actions"><button type="button" id="key-generator-cancel">取消</button><button type="submit" class="primary">生成并选择保存位置</button></div>
       </form>
     </dialog>
     <dialog id="password-dialog">

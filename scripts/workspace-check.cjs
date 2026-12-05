@@ -210,8 +210,8 @@ async function check(window, source) {
     await pause(100);
     await js(window, "document.querySelector('#file-workspace-toggle').click()");
     await waitFor(() => js(window,
-      `[...document.querySelectorAll('.workspace-files input')].filter(input => input.offsetWidth > 0)
-        .map(input => input.value).join('|') === ${JSON.stringify(leftDirectory + "|" + rightDirectory)}`),
+      `[...document.querySelectorAll('.workspace-files .explorer-address')].filter(form => form.offsetWidth > 0)
+        .map(form => form.querySelector('.breadcrumb[aria-current]')?.dataset.path).join('|') === ${JSON.stringify(leftDirectory + "|" + rightDirectory)}`),
     "File space did not follow both active SSH directories");
     assert.equal(target.directory.queries, 1, "Directory probe should run once for the non-reporting pane");
     assert.deepEqual([source.inputs.length, target.inputs.length], beforeInput, "File space wrote to a terminal");

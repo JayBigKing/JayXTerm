@@ -30,6 +30,8 @@ function installLocalDrag({ ipcMain, helper, tempRoot, ensureOwner, ready, reque
   function finish(job, status) {
     if (operation !== job) return;
     operation = null;
+    clearTimeout(job.timer);
+    job.controller?.abort();
     busyTransfers.delete(job.id);
     if (job.error) status = "failed";
     if (job.relay && status !== "copy") remoteDrags.delete(job.token);
@@ -48,16 +50,21 @@ function installLocalDrag({ ipcMain, helper, tempRoot, ensureOwner, ready, reque
     const [action, token, index] = line.split("\t");
     const job = operation;
     if (!job || job.token !== token || child !== process) return;
+    job.timer?.refresh();
     if (action === "done") {
       finish(job, index);
       return;
     }
     job.answering = true;
+    const options = { signal: job.controller.signal, onActivity: () => {
+      job.timer?.refresh();
+      if (operation === job) process.stdin.write("progress\t" + job.token + "\n");
+    } };
     try {
       ensureOwner(job.sender, job.id);
       if (!ready(job.id)) throw new Error("SSH 连接已断开");
       if (action === "manifest") {
-        job.entries ??= await request({ id: job.id, action: "drag-manifest", path: job.remote });
+        job.entries ??= await request({ id: job.id, action: "drag-manifest", path: job.remote }, options);
         if (operation !== job) return;
         process.stdin.write("entries\t" + job.entries.length + "\n" +
           job.entries.map((entry) => [encode(entry.name), Number(entry.directory), entry.size].join("\t")).join("\n") + "\n");
@@ -77,7 +84,7 @@ function installLocalDrag({ ipcMain, helper, tempRoot, ensureOwner, ready, reque
         file = path.join(job.folder, index);
         const result = await request({
           id: job.id, action: "download", local: file, path: entry.remote, expectedFileSize: entry.size,
-        });
+        }, options);
         if (result.files !== 1 || (await fs.stat(file)).size !== entry.size)
           throw new Error("远程文件大小已变化，请重新拖动");
         job.staged.set(index, file);
@@ -136,10 +143,18 @@ function installLocalDrag({ ipcMain, helper, tempRoot, ensureOwner, ready, reque
         relay.nativeDrop = new Promise((resolve) => { job.resolveDrop = resolve; });
       }
       job.token = token ?? randomUUID();
+      job.controller = new AbortController();
       warm();
       job.staged = new Map();
       operation = job;
       busyTransfers.add(id);
+      // A broken target/helper must not leave the source locked indefinitely.
+      job.timer = setTimeout(() => {
+        if (operation !== job) return;
+        job.error = "拖放超时，已取消，可重新拖动";
+        finish(job, "failed");
+        child?.kill();
+      }, 10 * 60 * 1000);
       notify(job, job.relay ? "拖到 Windows 桌面、文件夹或其他 SSH 面板后松开" : "拖到 Windows 桌面或文件夹后松开");
       child.stdin.write("drag\t" + job.token +
         (job.relay ? "\t" + encode("jayxterm-sftp:" + job.token) : "") + "\n");
@@ -154,7 +169,10 @@ function installLocalDrag({ ipcMain, helper, tempRoot, ensureOwner, ready, reque
   });
 
   if (helper) prune(tempRoot).catch(() => {});
-  return () => child?.kill();
+  return () => {
+    if (operation) finish(operation, "cancelled");
+    child?.kill();
+  };
 }
 
 module.exports = { installLocalDrag };

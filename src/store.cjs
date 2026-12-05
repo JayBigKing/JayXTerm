@@ -3,6 +3,7 @@ const path = require("node:path");
 const { normalizeEncoding } = require("./codec.cjs");
 const { randomUUID } = require("node:crypto");
 const { isIPv6 } = require("node:net");
+const { keyPath } = require("./ssh-keys.cjs");
 function validateSession(s) {
   const result = {
     id: s.id || randomUUID(),
@@ -12,7 +13,10 @@ function validateSession(s) {
     username: String(s.username || "").trim(),
     group: String(s.group || "").trim(),
     encoding: normalizeEncoding(s.encoding),
+    authType: s.authType ?? "password",
   };
+  if (!["password", "key"].includes(result.authType)) throw new Error("请选择有效的认证方式");
+  if (result.authType === "key") result.privateKeyPath = keyPath(s.privateKeyPath);
   if (
     !result.host ||
     !result.username ||
