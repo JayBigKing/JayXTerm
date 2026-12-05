@@ -10,6 +10,7 @@ import { fileIcon, trashIcon } from "./file-icons.js";
 import { createNavigation, commitNavigation } from "./file-navigation.mjs";
 import { createFileExplorer, installSidebarResize } from "./file-explorer.js";
 import { installQuickPasswords } from "./quick-passwords.js";
+import { installSessionKeys } from "./session-keys.js";
 import { installTerminalEcho } from "./terminal-echo.mjs";
 import { defaultShortcuts, formatShortcut, shortcutFromEvent } from "./shortcuts.mjs";
 import "./style.css";
@@ -21,6 +22,7 @@ let sessions = [],
   pendingDelete = null,
   passwordResolve;
 let editorVersion = 0;
+const sessionKeys = installSessionKeys({ api, changed: () => { editorVersion++; $("#test-connection").disabled = false; } });
 const tabs = new Map();
 const groups = [];
 let groupMenuId = 0;
@@ -329,6 +331,7 @@ function edit(s = {}) {
   form.elements.password.placeholder = s.hasPassword
     ? "已保存 · 留空保留密码"
     : "输入连接密码";
+  sessionKeys.reset(s);
   $("#editor-title").textContent = s.id ? "编辑会话" : "新建会话";
   $("#form-error").textContent = "";
   $("#editor").showModal();
@@ -432,18 +435,28 @@ $("#new").onclick = $("#welcome-new").onclick = () => edit();
 $("#editor-cancel").onclick = () => $("#editor").close();
 $("#search").oninput = renderSessions;
 // Use explicit checkbox state; unchecked fields are absent from FormData.
+let savingSession = false;
 $("#session-form").onsubmit = async (e) => {
   e.preventDefault();
+  if (savingSession) return;
+  savingSession = true;
   const form = e.target;
+  const version = editorVersion;
   try {
     const s = Object.fromEntries(new FormData(form));
     s.remember = form.elements.remember.checked;
+    s.rememberPassphrase = form.elements.rememberPassphrase.checked;
     sessions = await api.save(s);
-    $("#editor").close();
     renderSessions();
+    if (version !== editorVersion || !$("#editor").open) return;
+    $("#editor").close();
+    if (e.submitter?.id === "save-and-connect") {
+      const saved = sessions.find(item => item.id === s.id) || sessions.at(-1);
+      await connect(saved, s.authType === "key" ? s.passphrase : s.password);
+    }
   } catch (err) {
     $("#form-error").textContent = err.message;
-  }
+  } finally { savingSession = false; }
 };
 $("#delete-cancel").onclick = () => $("#confirm-dialog").close();
 $("#delete-confirm").onclick = async () => {
@@ -480,23 +493,29 @@ $("#password-cancel").onclick = () => {
   passwordResolve?.(null);
   passwordResolve = null;
 };
-function connectionPassword(session) {
-  if (session.hasPassword) return undefined;
+async function connectionPassword(session, supplied) {
+  if (supplied) return supplied;
+  if (!(await api.authInfo(session.id)).needsSecret) return undefined;
   const dialog = $("#password-dialog");
   if (dialog.open) return null;
+  const key = session.authType === "key";
+  dialog.dataset.authType = key ? "key" : "password";
+  dialog.querySelector("h2").textContent = key ? "输入私钥保护口令" : "输入连接密码";
+  $("#connect-password").placeholder = key ? "输入私钥保护口令" : "输入连接密码";
+  $("#connect-password").setAttribute("aria-label", key ? "私钥保护口令" : "连接密码");
   $("#password-host").textContent = `${session.username}@${session.host}`;
   $("#connect-password").value = "";
   dialog.showModal();
-  loadConnectHistory();
+  if (!key) loadConnectHistory();
   return new Promise(resolve => { passwordResolve = resolve; });
 }
-async function connect(session) {
+async function connect(session, supplied) {
   try {
-    const password = await connectionPassword(session);
+    const password = await connectionPassword(session, supplied);
     if (password === null) return;
     const id = await api.connect({
       sessionId: session.id,
-      password,
+      ...(session.authType === "key" ? { passphrase: password } : { password }),
       cols: 100,
       rows: 30,
     });
@@ -542,7 +561,7 @@ async function refreshTerminal(tab) {
     if (password === null || tabs.get(previousId) !== tab || tab.moving) return;
     const id = await api.connect({
       sessionId: session.id,
-      password,
+      ...(session.authType === "key" ? { passphrase: password } : { password }),
       encoding: tab.encoding,
       cols: tab.term.cols,
       rows: tab.term.rows,
@@ -1964,13 +1983,14 @@ function importRow(item, index) {
     return row;
   }
   heading.append(el("small", "", `${item.username}@${item.host}:${item.port}${item.group ? " · " + item.group : ""}`));
+  if (item.authType === "key") heading.append(el("small", "", "SSH 密钥 · " + item.privateKeyPath));
   const select = el("select", "import-action");
   select.setAttribute("aria-label", "处理会话 " + item.name);
   const possibleMatch = item.duplicate || item.matches.length > 0;
   select.append(new Option(possibleMatch ? "保留两条" : "新增", "add"), new Option("跳过", "skip"));
   for (const match of item.matches) {
     const detail = [match.group || "未分组", match.encoding?.toUpperCase() || "UTF-8",
-      match.hasPassword ? "已保存密码" : "未保存密码"].join(" · ");
+      match.authType === "key" ? "SSH 密钥" : match.hasPassword ? "已保存密码" : "未保存密码"].join(" · ");
     select.append(new Option(`更新「${match.name}」 · ${detail}`, "update:" + match.id));
   }
   select.value = importChoices[index];
@@ -1994,7 +2014,7 @@ function importRow(item, index) {
         if (item.group && item.group !== match.group)
           rows.push(el("div", "", `分组　${match.group || "未分组"} → ${item.group}`));
         if (!rows.length) rows.push(el("div", "", "名称和分组相同"));
-        rows.push(el("small", "", "继续使用已有会话的密码和终端编码"));
+        rows.push(el("small", "", "继续使用已有会话的认证配置和终端编码"));
         changes.replaceChildren(...rows);
       }
       importChoices[index] = select.value;

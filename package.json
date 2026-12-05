@@ -50,6 +50,7 @@
       "src/local-shells.cjs",
       "src/local-terminals.cjs",
       "src/ssh-worker.cjs",
+      "src/ssh-keys.cjs",
       "src/remote-text.cjs",
       "src/editor-windows.cjs",
       "src/editor-preload.cjs",

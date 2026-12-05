@@ -96,14 +96,14 @@ process.on("message", async (m) => {
       const source = connections.get(m.source);
       if (!source?.stream || source.stream.destroyed) throw new Error("原 SSH 连接已断开");
       m = { ...m, type: "connect", config: { ...source.config, encoding: source.codec.encoding },
-        password: source.password };
+        ...source.auth };
     }
     if (m.type === "connect") {
       if (c) return;
       c = {
         client: new Client(),
         config: { ...m.config },
-        password: m.password,
+        auth: m.privateKey ? { privateKey: m.privateKey, passphrase: m.passphrase } : { password: m.password },
         pending: 0,
         codec: new TerminalCodec(m.config.encoding),
         size: { cols: m.cols || 100, rows: m.rows || 30 },
@@ -113,7 +113,9 @@ process.on("message", async (m) => {
         if (connections.delete(m.id)) send({ type: "closed", id: m.id });
       };
       c.client.on("error", (e) => {
-        if (connections.has(m.id)) send({ type: "error", id: m.id, message: e.message });
+        const message = m.privateKey && /All configured authentication methods failed/.test(e.message)
+          ? "服务器未接受此 SSH 密钥，请确认公钥已添加到对应账户，并检查用户名" : e.message;
+        if (connections.has(m.id)) send({ type: "error", id: m.id, message });
       });
       c.client.on("close", finish);
       c.client.on("ready", () => {
@@ -175,7 +177,7 @@ process.on("message", async (m) => {
         host: m.config.host,
         port: m.config.port,
         username: m.config.username,
-        password: m.password,
+        ...c.auth,
         readyTimeout: 120000,
         keepaliveInterval: 15000,
         hostVerifier(key, callback) {
@@ -306,6 +308,10 @@ process.on("message", async (m) => {
       send({ type: "result", rid: m.rid, result });
     }
   } catch (e) {
+    if (m.type === "connect") {
+      connections.delete(m.id);
+      c?.client.destroy();
+    }
     send({
       type: m.rid ? "result" : "error",
       rid: m.rid,

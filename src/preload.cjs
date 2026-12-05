@@ -44,6 +44,12 @@ contextBridge.exposeInMainWorld("api", {
   fillQuickPassword: (selection) => ipcRenderer.invoke("password-vault:fill", selection),
   reveal: (id) => ipcRenderer.invoke("sessions:reveal", id),
   test: (s) => ipcRenderer.invoke("ssh:test", s),
+  authInfo: (id) => ipcRenderer.invoke("ssh:auth-info", id),
+  sshKeys: {
+    choose: () => ipcRenderer.invoke("ssh-keys:choose"),
+    generate: (options) => ipcRenderer.invoke("ssh-keys:generate", options),
+    copyPublic: (input) => ipcRenderer.invoke("ssh-keys:copy-public", input),
+  },
   encoding: (s) => ipcRenderer.invoke("ssh:encoding", s),
   save: (s) => ipcRenderer.invoke("sessions:save", s),
   remove: (id) => ipcRenderer.invoke("sessions:delete", id),

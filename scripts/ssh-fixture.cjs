@@ -1,13 +1,14 @@
 const { Server, utils } = require("ssh2");
 const { generateKeyPairSync } = require("node:crypto");
 const path = require("node:path");
-function createFixture({ readline = false } = {}) {
+function createFixture({ readline = false, publicKeys = [], allowPassword = true } = {}) {
   const sizes = [],
     inputs = [],
     streams = new Set();
   const directory = { path: null, queries: 0 };
   const inputRecords = [];
   const echo = { delay: 0, enabled: true, transform: null };
+  const authMethods = [];
   let authenticated = 0;
   const files = new Map([
       ["/home/jay/README.md", Buffer.from("JayXTerm SFTP fixture\n")],
@@ -35,11 +36,16 @@ function createFixture({ readline = false } = {}) {
       clients.add(c);
       c.on("close", () => clients.delete(c));
       c.on("error", () => {});
-      c.on("authentication", (ctx) =>
-        ctx.method === "password" && ctx.password === "qa-password"
-          ? ctx.accept()
-          : ctx.reject(),
-      );
+      c.on("authentication", (ctx) => {
+        authMethods.push(ctx.method);
+        if (allowPassword && ctx.method === "password" && ctx.password === "qa-password") return ctx.accept();
+        if (ctx.method === "publickey" && ctx.username === "jay") {
+          const key = publicKeys.map(value => utils.parseKey(value)).find(key =>
+            !(key instanceof Error) && key.getPublicSSH().equals(ctx.key.data));
+          if (key && (!ctx.signature || key.verify(ctx.blob, ctx.signature, ctx.hashAlgo) === true)) return ctx.accept();
+        }
+        ctx.reject();
+      });
       c.on("ready", () => {
         authenticated++;
         return c.on("session", (accept) => {
@@ -255,6 +261,7 @@ function createFixture({ readline = false } = {}) {
     inputs,
     inputRecords,
     echo,
+    authMethods,
     streams,
     directory,
     get authenticated() {

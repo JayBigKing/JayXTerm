@@ -103,6 +103,7 @@ app.whenReady().then(async () => {
       "document.querySelector('#editor-cancel').click()",
     );
     markStage("SSH/SFTP workspace and terminal sizing");
+    await runCheck("SSH key authentication", "./ssh-key-check.cjs", w);
     await w.webContents.executeJavaScript(`(async()=>{
       document.querySelector('#new').click();
       const f=document.querySelector('#session-form');
