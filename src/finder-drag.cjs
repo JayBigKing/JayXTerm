@@ -84,6 +84,8 @@ function installFinderDrag({
         } finally {
           if (ownsTransfer) busyTransfers.delete(id);
           if (staging) await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+          // Finish this attempt's diagnostics before callers clean up its files.
+          await logWrite;
         }
       });
       if (!armed) remoteDrags.delete(token);

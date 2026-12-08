@@ -61,7 +61,8 @@ async function check(win, fixture) {
       assert.equal(await editorWindow.webContents.executeJavaScript(
         "getComputedStyle(document.querySelector('.editor-top')).backgroundColor"), rgb(theme.chrome));
       await pause(200);
-      assert.equal(await run("return getComputedStyle($('#up')).backgroundColor;"), rgb(theme.chrome));
+      assert.equal(await run("return getComputedStyle($('#path-form')).backgroundColor;"), rgb(theme.surface));
+      assert.equal(await run("return getComputedStyle($('#up')).color;"), rgb(theme.ink));
       fs.writeFileSync(path.resolve(`.codex-cache/qa/theme-${theme.dark ? "dark" : "light"}.png`),
         (await win.webContents.capturePage()).toPNG());
     }

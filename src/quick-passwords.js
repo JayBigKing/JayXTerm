@@ -366,7 +366,7 @@ export function installQuickPasswords({ api, getActiveTab, showTerminal, toast }
   function attachField(field, button, toggle, signal) {
     field.setAttribute("aria-controls", picker.id);
     field.setAttribute("aria-expanded", "false");
-    field.addEventListener("focus", () => { if (!field.value && suppressFocus !== field) openPicker({ field, toggle, automatic: true }); }, { signal });
+    field.addEventListener("focus", () => { if (field.closest("dialog").dataset.authType !== "key" && !field.value && suppressFocus !== field) openPicker({ field, toggle, automatic: true }); }, { signal });
     field.addEventListener("input", () => { if (target?.field === field) closePicker(); }, { signal });
     field.closest("dialog").addEventListener("close", () => { if (target?.field === field) closePicker(); }, { signal });
     button.addEventListener("click", () => {

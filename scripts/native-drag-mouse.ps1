@@ -22,7 +22,9 @@ try {
  Start-Sleep -Milliseconds 400
  if ($Action -eq 'cancel') {
   [NativeDragMouse]::keybd_event(27,0,0,[UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 150
   [NativeDragMouse]::keybd_event(27,0,2,[UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 150
  }
 } finally {
  [NativeDragMouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero)

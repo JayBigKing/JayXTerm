@@ -47,6 +47,8 @@ lines.on("line", (line) => {
     nextFile();
   } else if (action === "error") {
     finish("failed");
+  } else if (action === "progress") {
+    // Real activity keeps a native transfer's inactivity deadline alive.
   } else {
     entries.push({ name: decode(action), directory: value === "1", size: Number(size) });
     if (entries.length === length) {

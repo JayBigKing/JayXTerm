@@ -75,7 +75,10 @@ async function check(win, fixture) {
     assert.ok(await run("return document.querySelectorAll('.font-picker-option').length <= 16;"));
     fs.writeFileSync(path.resolve(".codex-cache/qa/font-picker.png"), (await win.webContents.capturePage()).toPNG());
     const latin = names.find(name => name === "Consolas") || names.find(name => name === "Liberation Mono") || names[0];
-    win.webContents.insertText(latin);
+    // Prior checks restore a minimized window. Explicitly focus the input
+    // before injecting text instead of relying on the popover's focus timing.
+    await click(win, "#font-picker-search");
+    await win.webContents.insertText(latin);
     await run(`await wait(() => [...document.querySelectorAll('.font-picker-option')].some(row => row.textContent === ${JSON.stringify(latin)}));`);
     await click(win, ".font-picker-option", latin);
     await run(`await wait(() => !opened() && $('#settings-font-family').value === ${JSON.stringify(latin)});`);
@@ -85,7 +88,8 @@ async function check(win, fixture) {
     assert.equal(await run("return window.__fontQueryCount;"), 1, "Both selectors share a cached catalog");
     const chinese = ["Microsoft YaHei", "Microsoft YaHei UI", "SimSun", "PingFang SC", "Noto Sans CJK SC"].find(name => names.includes(name));
     assert.ok(chinese, "Font rendering QA requires an installed Chinese font");
-    win.webContents.insertText(chinese);
+    await click(win, "#font-picker-search");
+    await win.webContents.insertText(chinese);
     await run(`await wait(() => [...document.querySelectorAll('.font-picker-option')].some(row => row.textContent === ${JSON.stringify(chinese)}));`);
     // Exercise native arrow keys and Enter selection without submitting settings.
     press(win, "Down"); press(win, "Up"); press(win, "Return");

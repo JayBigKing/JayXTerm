@@ -4,7 +4,7 @@ const path = require("node:path");
 
 const cwd = path.resolve(".codex-cache", "qa", "native-drag");
 const fixture = path.join(cwd, "drop-test.bin");
-const executable = path.resolve(".codex-cache", "build", "native", "jayxterm-drag.exe");
+const executable = path.resolve(process.argv[2] || ".codex-cache/build/native/jayxterm-drag.exe");
 fs.mkdirSync(cwd, { recursive: true });
 fs.writeFileSync(fixture, Buffer.from([0, 255, 10, 13, 128]));
 try {

@@ -25,7 +25,7 @@ const helperSource = `
   });
 `;
 
-async function setup(t) {
+async function setup(t, options = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "jayxterm-local-drag-"));
   const commandPath = path.join(directory, "command.json");
   const releasePath = path.join(directory, "release.txt");
@@ -40,11 +40,11 @@ async function setup(t) {
   remoteDrags.set(token, drag);
   const stop = installLocalDrag({
     ipcMain,
-    helper: { file: process.execPath, args: ["-e", helperSource, commandPath, releasePath] },
+    helper: { file: process.execPath, args: ["-e", options.source || helperSource, commandPath, releasePath] },
     tempRoot: path.join(directory, "staging"),
     ensureOwner: (window, id) => { assert.equal(window, sender); assert.equal(id, "source"); },
     ready: () => true,
-    request: () => { throw Error("An internal drag must not download file contents"); },
+    request: options.request || (() => { throw Error("An internal drag must not download file contents"); }),
     busyTransfers,
     remoteDrags,
   });
@@ -134,4 +134,24 @@ test("native drag rejects forged, expired, mismatched and reused relay tokens", 
     assert.equal(f.busyTransfers.size, 0);
     assert.equal(invalid.nativeDrop, changed.nativeDrop);
   }
+});
+
+test("helper cancellation aborts an in-flight remote request and releases the native relay", { timeout: 5000 }, async t => {
+  let started, aborted;
+  const requested = new Promise(resolve => { started = resolve; });
+  const cancelled = new Promise(resolve => { aborted = resolve; });
+  const f = await setup(t, {
+    source: helperSource.replace("fs.writeFileSync(commandPath, JSON.stringify(command));",
+      "fs.writeFileSync(commandPath, JSON.stringify(command)); console.log('manifest\\t' + command[1]);"),
+    request: (_message, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => { aborted(); reject(Error("cancelled")); }, { once: true });
+      started();
+    }),
+  });
+  f.start(); await requested;
+  await f.release("cancelled");
+  await cancelled;
+  assert.equal(await f.drag.nativeDrop, "cancelled");
+  assert.equal(f.busyTransfers.size, 0);
+  assert.equal(f.messages.at(-1).active, false);
 });

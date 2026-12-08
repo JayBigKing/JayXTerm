@@ -1,13 +1,14 @@
 const { Server, utils } = require("ssh2");
 const { generateKeyPairSync } = require("node:crypto");
 const path = require("node:path");
-function createFixture({ readline = false } = {}) {
+function createFixture({ readline = false, publicKeys = [], allowPassword = true } = {}) {
   const sizes = [],
     inputs = [],
     streams = new Set();
   const directory = { path: null, queries: 0 };
   const inputRecords = [];
   const echo = { delay: 0, enabled: true, transform: null };
+  const authMethods = [];
   let authenticated = 0;
   const files = new Map([
       ["/home/jay/README.md", Buffer.from("JayXTerm SFTP fixture\n")],
@@ -17,6 +18,9 @@ function createFixture({ readline = false } = {}) {
   const modified = new Map();
   const deniedCreates = new Set();
   const deniedRemovals = new Set();
+  const deniedReads = new Set();
+  const listingDelays = new Map();
+  const stalledReads = new Set(), stalledWrites = new Set(), stalledListings = new Set();
   const sftpChannels = new Set();
   const clients = new Set();
   const { STATUS_CODE: S } = utils.sftp;
@@ -33,11 +37,16 @@ function createFixture({ readline = false } = {}) {
       clients.add(c);
       c.on("close", () => clients.delete(c));
       c.on("error", () => {});
-      c.on("authentication", (ctx) =>
-        ctx.method === "password" && ctx.password === "qa-password"
-          ? ctx.accept()
-          : ctx.reject(),
-      );
+      c.on("authentication", (ctx) => {
+        authMethods.push(ctx.method);
+        if (allowPassword && ctx.method === "password" && ctx.password === "qa-password") return ctx.accept();
+        if (ctx.method === "publickey" && ctx.username === "jay") {
+          const key = publicKeys.map(value => utils.parseKey(value)).find(key =>
+            !(key instanceof Error) && key.getPublicSSH().equals(ctx.key.data));
+          if (key && (!ctx.signature || key.verify(ctx.blob, ctx.signature, ctx.hashAlgo) === true)) return ctx.accept();
+        }
+        ctx.reject();
+      });
       c.on("ready", () => {
         authenticated++;
         return c.on("session", (accept) => {
@@ -149,9 +158,14 @@ function createFixture({ readline = false } = {}) {
                 },
               ]),
             );
-            s.on("OPENDIR", (id, p) =>
-              s.handle(id, handle({ path: p, read: false })),
-            );
+            s.on("OPENDIR", (id, p) => {
+              if (stalledListings.has(p)) return;
+              const reply = () => deniedReads.has(p)
+                ? s.status(id, S.PERMISSION_DENIED)
+                : s.handle(id, handle({ path: p, read: false }));
+              if (listingDelays.has(p)) setTimeout(reply, listingDelays.get(p));
+              else reply();
+            });
             s.on("READDIR", (id, h) => {
               const entry = handles.get(h.toString("hex"));
               if (entry.read) return s.status(id, S.EOF);
@@ -220,12 +234,15 @@ function createFixture({ readline = false } = {}) {
               s.attrs(id, attrs(handles.get(h.toString("hex")).path)),
             );
             s.on("READ", (id, h, offset, length) => {
-              const data = files.get(handles.get(h.toString("hex")).path);
+              const remote = handles.get(h.toString("hex")).path;
+              if (stalledReads.has(remote)) return;
+              const data = files.get(remote);
               offset >= data.length
                 ? s.status(id, S.EOF)
                 : s.data(id, data.subarray(offset, offset + length));
             });
             s.on("WRITE", (id, h, offset, data) => {
+              if (stalledWrites.has(handles.get(h.toString("hex")).path)) return;
               const p = handles.get(h.toString("hex")).path,
                 old = files.get(p),
                 out = Buffer.alloc(Math.max(old.length, offset + data.length));
@@ -249,6 +266,7 @@ function createFixture({ readline = false } = {}) {
     inputs,
     inputRecords,
     echo,
+    authMethods,
     streams,
     directory,
     get authenticated() {
@@ -258,6 +276,9 @@ function createFixture({ readline = false } = {}) {
     dirs,
     deniedCreates,
     deniedRemovals,
+    deniedReads,
+    listingDelays,
+    stalledReads, stalledWrites, stalledListings,
     async closeSftpChannels() {
       await Promise.all([...sftpChannels].map((channel) => new Promise((resolve) => {
         channel.once("close", resolve);

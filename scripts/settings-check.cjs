@@ -93,18 +93,24 @@ async function check(w) {
 
       $("#file-workspace-toggle").click();
       const files = $(".terminal-group.focused .workspace-files");
+      const filesReady = () => !files.querySelector('[data-action="refresh"]').disabled;
+      // File space can start a Shell-directory sync while its old rows remain
+      // visible. Wait for navigation to unlock before submitting or opening.
+      await wait(filesReady);
       const submit = files.querySelector("form");
       submit.querySelector("input").value = "/home/jay";
       submit.requestSubmit();
-      await wait(() => files.querySelector('[data-directory="/home/jay/projects"]'));
+      await wait(() => filesReady() && files.querySelector("input").value === "/home/jay" &&
+        files.querySelector('[data-directory="/home/jay/projects"]'));
       files.querySelector('[data-directory="/home/jay/projects"]').click();
-      await wait(() => files.querySelector("input").value === "/home/jay/projects");
+      await wait(() => filesReady() && files.querySelector("input").value === "/home/jay/projects");
       $("#file-workspace-toggle").click();
 
       const sidebar = $("#path-form");
       $("#remote-path").value = "/home/jay";
       sidebar.requestSubmit();
-      await wait(() => [...document.querySelectorAll("#file-list .file-row")]
+      await wait(() => !$("#refresh").disabled && $("#remote-path").value === "/home/jay" &&
+        [...document.querySelectorAll("#file-list .file-row")]
         .some(row => row.querySelector(".filename").textContent === "README.md"));
       [...document.querySelectorAll("#file-list .file-row")]
         .find(row => row.querySelector(".filename").textContent === "README.md").click();
