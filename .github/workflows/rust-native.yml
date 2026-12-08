@@ -1,0 +1,65 @@
+name: JayXTerm Rust native
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/rust-native, main, MagnificoChen]
+    paths: ['Cargo.*', '.cargo/**', 'rust-native/**', 'native/**', 'scripts/rust*', 'scripts/ssh-fixture.cjs', '.github/workflows/rust-native.yml']
+  pull_request:
+    paths: ['Cargo.*', '.cargo/**', 'rust-native/**', 'native/**', 'scripts/rust*', 'scripts/ssh-fixture.cjs', '.github/workflows/rust-native.yml']
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatin/rust-cache@v2
+        with:
+          workspaces: '. -> .codex-cache/rust-target'
+      - uses: actions/cache@v4
+        with:
+          path: .codex-cache/toolchains
+          key: native-perl-5.40.5.1
+      - run: cargo fmt --all --check
+      - run: ./scripts/rust.ps1 lint
+      - run: ./scripts/rust.ps1 test
+      - run: ./scripts/rust.ps1 package
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Verify packaged SSH, SFTP and native drag pipeline
+        run: node scripts/rust-check.cjs .codex-cache/releases/JayXTerm-Rust-0.1.0-windows-x64/JayXTerm.exe
+      - run: node scripts/native-drag-check.cjs .codex-cache/releases/JayXTerm-Rust-0.1.0-windows-x64/jayxterm-drag.exe
+      - run: node scripts/native-drag-pump-check.cjs .codex-cache/releases/JayXTerm-Rust-0.1.0-windows-x64/jayxterm-drag.exe
+      - uses: actions/upload-artifact@v6
+        with:
+          name: JayXTerm-Rust-Windows-x64
+          path: |
+            .codex-cache/releases/JayXTerm-Rust-*.zip
+            .codex-cache/releases/JayXTerm-Rust-*.zip.sha256
+          include-hidden-files: true
+          if-no-files-found: error
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatin/rust-cache@v2
+        with:
+          workspaces: '. -> .codex-cache/rust-target'
+      - run: cargo test --locked -p jayxterm-native
+      - run: cargo build --locked -p jayxterm-native

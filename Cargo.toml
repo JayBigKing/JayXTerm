@@ -1,0 +1,14 @@
+[workspace]
+members = ["rust-native"]
+resolver = "2"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# RSA-4096 generation should remain usable in a development build.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
+[profile.dev.package.rsa]
+opt-level = 3

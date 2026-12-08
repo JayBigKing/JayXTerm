@@ -1,7 +1,7 @@
 const { Server, utils } = require("ssh2");
 const { generateKeyPairSync } = require("node:crypto");
 const path = require("node:path");
-function createFixture({ readline = false, publicKeys = [], allowPassword = true } = {}) {
+function createFixture({ readline = false, publicKeys = [], allowPassword = true, debug } = {}) {
   const sizes = [],
     inputs = [],
     streams = new Set();
@@ -26,6 +26,7 @@ function createFixture({ readline = false, publicKeys = [], allowPassword = true
   const { STATUS_CODE: S } = utils.sftp;
   const server = new Server(
     {
+      debug,
       hostKeys: [
         generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
           type: "pkcs1",

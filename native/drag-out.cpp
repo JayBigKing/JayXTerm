@@ -737,6 +737,25 @@ int main(int argc, char **argv) {
   pipeLines = std::make_unique<PipeLines>();
   for (std::string line; pipeLines->next(line);) {
     const auto command = fields(line);
+    if (argc == 2 && std::strcmp(argv[1], "--pipe-transfer-test") == 0 &&
+        command.size() == 2 && command[0] == "drag") {
+      DragState state;
+      state.token = command[1];
+      bool success = state.loadManifest() && state.entries.size() == 1 && !state.entries[0].directory;
+      state.dropped = true;
+      IStream *stream = nullptr;
+      if (success) success = SUCCEEDED(state.openFile(0, &stream));
+      if (stream) {
+        const char expected[] = "JayXTerm SFTP fixture\n";
+        char bytes[sizeof(expected)]{};
+        ULONG actual = 0;
+        success = SUCCEEDED(stream->Read(bytes, sizeof(bytes), &actual)) && actual == sizeof(expected) - 1 &&
+          std::memcmp(bytes, expected, actual) == 0;
+        stream->Release();
+      }
+      std::cout << "done\t" << state.token << '\t' << (success ? "copy" : "failed") << std::endl;
+      continue;
+    }
     if ((command.size() == 2 || command.size() == 3) && command[0] == "drag")
       drag(command[1], command.size() == 3 ? wide(command[2]) : std::wstring());
   }

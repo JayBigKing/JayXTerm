@@ -2,6 +2,8 @@
 
 # JayXTerm
 
+**Rust 原生版**：`feat/rust-native` 分支提供独立的 Rust / wgpu 桌面程序，Windows 便携包可直接运行。构建、功能迁移和兼容说明见 [原生版说明](rust-native/README.md)。下文介绍原 Electron 版本。
+
 JayXTerm 是面向 Windows 的开源 SSH / SFTP 工作台。可以在同一个窗口里维护多台服务器、查看日志、互传文件和编辑远程配置。应用默认采用软件渲染，打包后可直接在内网运行。
 
 [下载与发布版本](https://github.com/JayBigKing/JayXTerm/releases) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/JayBigKing/JayXTerm/issues)

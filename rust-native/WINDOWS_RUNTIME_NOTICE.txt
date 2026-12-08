@@ -1,0 +1,12 @@
+Microsoft Visual C++ runtime
+
+The Windows package includes the x64 vcruntime*.dll redistributable runtime
+components supplied with Microsoft Visual Studio Build Tools. These files are
+copyright Microsoft Corporation and are not covered by JayXTerm's MIT license.
+They are copied unmodified from the toolchain's VC/Redist/MSVC directory.
+
+Redistribution reference:
+https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+
+The installed toolchain's Redistributable Code list, when present, is included
+as MSVC-REDIST.txt. Keep the runtime DLLs beside JayXTerm.exe.
