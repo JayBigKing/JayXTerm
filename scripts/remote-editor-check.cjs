@@ -6,6 +6,8 @@ const iconv = require("iconv-lite");
 async function check(w, fixture) {
   const first = "/home/jay/settings.cpp";
   const second = "/home/jay/legacy.txt";
+  const navigationFile = "/home/jay/word-navigation.txt";
+  const navigationText = "alpha beta gamma";
   const cpp = [
     "#include <string>", "#include <vector>", "", "namespace workspace {", "",
     "void first(double rd, double t, int CP);",
@@ -22,6 +24,7 @@ async function check(w, fixture) {
   ].join("\n");
   fixture.files.set(first, Buffer.from(cpp));
   fixture.files.set(second, iconv.encode("维护窗口\r\n", "gbk"));
+  fixture.files.set(navigationFile, Buffer.from(navigationText));
   fixture.files.set("/home/jay/options.json", Buffer.from('{"port": }\n'));
   fixture.files.set("/home/jay/image.bin", Buffer.from([0, 1, 2]));
   const run = (win, code) => win.webContents.executeJavaScript(`(async () => {
@@ -67,8 +70,32 @@ async function check(w, fixture) {
     await wait(() => $("#file-list").textContent.includes("settings.cpp"));
     open("image.bin");
     await wait(() => $("#toast").textContent.includes("二进制文件"));
-    open("legacy.txt");
+    open("word-navigation.txt");
   `);
+  const navigation = await findEditor("word-navigation.txt");
+  try {
+    await run(navigation, `await wait(() => content() === ${JSON.stringify(navigationText)});`);
+    const modifier = await run(navigation, `return /Macintosh/.test(navigator.userAgent) ? "alt" : "control";`);
+    const atColumn = column => run(navigation, `await wait(() => $(".editor-status").children[1].textContent === "行 1，列 " + ${column});`);
+    await atColumn(1);
+    for (const [key, column] of [["Right", 6], ["Right", 11], ["Left", 7]]) {
+      press(navigation, key, [modifier]);
+      await atColumn(column);
+    }
+    press(navigation, "Left", [modifier, "shift"]);
+    await atColumn(1);
+    await navigation.webContents.insertText("LEFT ");
+    await run(navigation, `await wait(() => content() === "LEFT beta gamma");`);
+    press(navigation, "Right", [modifier, "shift"]);
+    await atColumn(10);
+    await navigation.webContents.insertText("RIGHT");
+    await run(navigation, `await wait(() => content() === "LEFT RIGHT gamma");`);
+    assert.equal(fixture.files.get(navigationFile).toString(), navigationText);
+    console.log(`PASS: ${modifier} + arrows move and select by word in the remote editor`);
+  } finally {
+    navigation.destroy();
+  }
+  await run(w, 'open("legacy.txt");');
   const legacy = await findEditor("legacy.txt");
   await run(legacy, `
     await wait(() => content().includes("维护窗口"));
