@@ -124,3 +124,19 @@ pub fn primary(ui: &mut egui::Ui, text: &str, p: Palette, size: Vec2) -> egui::R
 pub fn frame(fill: Color32, margin: egui::Margin) -> egui::Frame {
     egui::Frame::new().fill(fill).inner_margin(margin)
 }
+
+/// Size the content box so that the frame also fits in a small viewport.
+pub fn dialog(
+    ctx: &egui::Context,
+    title: &str,
+    max_size: Vec2,
+    padding: egui::Margin,
+) -> egui::Window<'static> {
+    let frame = egui::Frame::window(&ctx.style()).inner_margin(padding);
+    let outer = (ctx.screen_rect().size() - Vec2::splat(32.0)).min(max_size);
+    egui::Window::new(title)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .frame(frame)
+        .title_bar(false)
+        .fixed_size(outer - frame.total_margin().sum())
+}

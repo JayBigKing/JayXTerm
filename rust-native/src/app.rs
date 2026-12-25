@@ -2070,165 +2070,223 @@ impl App {
         let mut cancel = false;
         let mut generate = None;
         let mut test = false;
-        egui::Window::new(if form.connect_only {
+        let title = if form.connect_only {
             "连接认证"
         } else {
             "SSH 会话"
-        })
-        .default_width(460.0)
-        .min_width(460.0)
-        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .collapsible(false)
-        .show(ctx, |ui| {
-            let s = &mut form.session;
-            if !form.connect_only {
-                egui::Grid::new("session-fields")
-                    .num_columns(2)
-                    .spacing([12.0, 8.0])
-                    .show(ui, |ui| {
-                        ui.label("会话名称");
-                        ui.text_edit_singleline(&mut s.name);
-                        ui.end_row();
-                        ui.label("主机");
-                        ui.text_edit_singleline(&mut s.host);
-                        ui.end_row();
-                        ui.label("端口");
-                        ui.add(egui::DragValue::new(&mut s.port).range(1..=65535));
-                        ui.end_row();
-                        ui.label("用户名");
-                        ui.text_edit_singleline(&mut s.username);
-                        ui.end_row();
-                        ui.label("分组");
-                        ui.text_edit_singleline(&mut s.group);
-                        ui.end_row();
-                        ui.label("认证方式");
-                        egui::ComboBox::from_id_salt("auth")
-                            .selected_text(match s.auth_type.as_str() {
-                                "key" => "SSH 私钥",
-                                "agent" => "SSH Agent",
-                                _ => "密码",
-                            })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut s.auth_type, "password".into(), "密码");
-                                ui.selectable_value(&mut s.auth_type, "key".into(), "私钥");
-                                ui.selectable_value(&mut s.auth_type, "agent".into(), "SSH Agent");
-                            });
-                        ui.end_row();
-                        ui.label("终端编码");
-                        egui::ComboBox::from_id_salt("session-encoding")
-                            .selected_text(&s.encoding)
-                            .show_ui(ui, |ui| {
-                                for e in ["utf-8", "gbk", "gb2312"] {
-                                    ui.selectable_value(&mut s.encoding, e.into(), e);
-                                }
-                            });
-                        ui.end_row();
-                    });
-            } else {
-                ui.label(format!("{}@{}:{}", s.username, s.host, s.port));
-            }
-            if s.auth_type == "key" {
-                ui.horizontal(|ui| {
-                    ui.label("私钥文件");
-                    ui.text_edit_singleline(&mut s.private_key_path);
-                    if ui.button("选择…").clicked()
-                        && let Some(path) = rfd::FileDialog::new().pick_file()
-                    {
-                        s.private_key_path = path.to_string_lossy().into_owned();
-                    }
-                });
-            }
-            if s.auth_type == "key" {
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            self.key_generation.is_none(),
-                            egui::Button::new("生成 Ed25519…"),
-                        )
-                        .clicked()
-                    {
-                        generate = Some(false);
-                    }
-                    if ui
-                        .add_enabled(
-                            self.key_generation.is_none(),
-                            egui::Button::new("生成 RSA 4096…"),
-                        )
-                        .clicked()
-                    {
-                        generate = Some(true);
-                    }
-                    if ui.button("复制公钥").clicked() {
-                        match crate::keys::public_key(
-                            Path::new(&s.private_key_path),
-                            &form.password,
-                        ) {
-                            Ok(public) => ui.ctx().copy_text(public),
-                            Err(e) => form.error = format!("{e:#}"),
-                        }
-                    }
-                });
-            }
-            if s.auth_type != "agent" {
-                ui.label(if s.auth_type == "key" {
-                    "私钥保护口令"
-                } else {
-                    "密码"
-                });
-                ui.add(
-                    egui::TextEdit::singleline(&mut *form.password)
-                        .password(!form.show_password)
-                        .hint_text("编辑时留空保留已保存的凭据"),
-                );
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut form.show_password, "显示");
-                    ui.checkbox(&mut s.remember, "保存在系统凭据库");
-                });
-                ui.menu_button("选择快捷密码 / 历史密码", |ui| {
-                    for item in self
-                        .store
-                        .data
-                        .passwords
-                        .iter()
-                        .chain(&self.store.data.history)
-                    {
-                        if ui.button(&item.label).clicked() {
-                            match config::secret(&item.id) {
-                                Ok(password) => form.password = Zeroizing::new(password),
-                                Err(e) => form.error = format!("{e:#}"),
-                            }
-                            ui.close_menu();
-                        }
-                    }
-                });
-            }
-            if !form.error.is_empty() {
-                ui.colored_label(
-                    if form.error.contains("成功") {
+        };
+        let palette = crate::theme::Palette::new(self.store.data.settings.background);
+        crate::theme::dialog(ctx, title, Vec2::new(540.0, 782.0), egui::Margin::same(28)).show(
+            ctx,
+            |ui| {
+                ui.set_width(ui.available_width());
+                ui.add_space(6.0);
+                ui.label(RichText::new(title).size(23.0).strong());
+                ui.add_space(8.0);
+                if !form.error.is_empty() {
+                    let color = if form.error.contains("成功") {
                         Color32::LIGHT_GREEN
                     } else {
                         Color32::LIGHT_RED
-                    },
-                    &form.error,
-                );
-            }
-            ui.horizontal(|ui| {
-                cancel = ui.button("取消").clicked();
-                test = ui
-                    .add_enabled(self.probe.is_none(), egui::Button::new("测试连接"))
-                    .clicked();
-                if !form.connect_only {
-                    save = ui.button("保存会话").clicked();
+                    };
+                    egui::ScrollArea::vertical()
+                        .id_salt("session-status")
+                        .max_height(60.0)
+                        .show(ui, |ui| {
+                            ui.colored_label(color, &form.error);
+                        });
                 }
-                connect = ui
-                    .button(if form.connect_only {
-                        "连接"
-                    } else {
-                        "保存并连接"
-                    })
-                    .clicked();
-            });
-        });
+                let footer_height = 36.0;
+                let body_height =
+                    ui.available_height() - footer_height - 2.0 * ui.spacing().item_spacing.y;
+                egui::ScrollArea::vertical()
+                    .id_salt("session-body")
+                    .auto_shrink([false, true])
+                    .max_height(body_height)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().interact_size.y = 36.0;
+                        ui.spacing_mut().text_edit_width =
+                            (ui.available_width() - 160.0).max(100.0);
+                        let s = &mut form.session;
+                        if !form.connect_only {
+                            egui::Grid::new("session-fields")
+                                .num_columns(2)
+                                .spacing([12.0, 12.0])
+                                .show(ui, |ui| {
+                                    ui.label("会话名称");
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut s.name)
+                                            .margin(egui::Margin::symmetric(12, 10)),
+                                    );
+                                    ui.end_row();
+                                    ui.label("主机");
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut s.host)
+                                            .margin(egui::Margin::symmetric(12, 10)),
+                                    );
+                                    ui.end_row();
+                                    ui.label("端口");
+                                    ui.add(egui::DragValue::new(&mut s.port).range(1..=65535));
+                                    ui.end_row();
+                                    ui.label("用户名");
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut s.username)
+                                            .margin(egui::Margin::symmetric(12, 10)),
+                                    );
+                                    ui.end_row();
+                                    ui.label("分组");
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut s.group)
+                                            .margin(egui::Margin::symmetric(12, 10)),
+                                    );
+                                    ui.end_row();
+                                    ui.label("认证方式");
+                                    egui::ComboBox::from_id_salt("auth")
+                                        .selected_text(match s.auth_type.as_str() {
+                                            "key" => "SSH 私钥",
+                                            "agent" => "SSH Agent",
+                                            _ => "密码",
+                                        })
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(
+                                                &mut s.auth_type,
+                                                "password".into(),
+                                                "密码",
+                                            );
+                                            ui.selectable_value(
+                                                &mut s.auth_type,
+                                                "key".into(),
+                                                "私钥",
+                                            );
+                                            ui.selectable_value(
+                                                &mut s.auth_type,
+                                                "agent".into(),
+                                                "SSH Agent",
+                                            );
+                                        });
+                                    ui.end_row();
+                                    ui.label("终端编码");
+                                    egui::ComboBox::from_id_salt("session-encoding")
+                                        .selected_text(&s.encoding)
+                                        .show_ui(ui, |ui| {
+                                            for e in ["utf-8", "gbk", "gb2312"] {
+                                                ui.selectable_value(&mut s.encoding, e.into(), e);
+                                            }
+                                        });
+                                    ui.end_row();
+                                });
+                        } else {
+                            ui.label(format!("{}@{}:{}", s.username, s.host, s.port));
+                        }
+                        if s.auth_type == "key" {
+                            ui.horizontal(|ui| {
+                                ui.label("私钥文件");
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut s.private_key_path)
+                                        .margin(egui::Margin::symmetric(12, 10)),
+                                );
+                                if ui.button("选择…").clicked()
+                                    && let Some(path) = rfd::FileDialog::new().pick_file()
+                                {
+                                    s.private_key_path = path.to_string_lossy().into_owned();
+                                }
+                            });
+                        }
+                        if s.auth_type == "key" {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add_enabled(
+                                        self.key_generation.is_none(),
+                                        egui::Button::new("生成 Ed25519…"),
+                                    )
+                                    .clicked()
+                                {
+                                    generate = Some(false);
+                                }
+                                if ui
+                                    .add_enabled(
+                                        self.key_generation.is_none(),
+                                        egui::Button::new("生成 RSA 4096…"),
+                                    )
+                                    .clicked()
+                                {
+                                    generate = Some(true);
+                                }
+                                if ui.button("复制公钥").clicked() {
+                                    match crate::keys::public_key(
+                                        Path::new(&s.private_key_path),
+                                        &form.password,
+                                    ) {
+                                        Ok(public) => ui.ctx().copy_text(public),
+                                        Err(e) => form.error = format!("{e:#}"),
+                                    }
+                                }
+                            });
+                        }
+                        if s.auth_type != "agent" {
+                            ui.label(if s.auth_type == "key" {
+                                "私钥保护口令"
+                            } else {
+                                "密码"
+                            });
+                            ui.add(
+                                egui::TextEdit::singleline(&mut *form.password)
+                                    .margin(egui::Margin::symmetric(12, 10))
+                                    .password(!form.show_password)
+                                    .hint_text("编辑时留空保留已保存的凭据"),
+                            );
+                            ui.horizontal(|ui| {
+                                ui.checkbox(&mut form.show_password, "显示");
+                                ui.checkbox(&mut s.remember, "保存在系统凭据库");
+                            });
+                            ui.menu_button("选择快捷密码 / 历史密码", |ui| {
+                                for item in self
+                                    .store
+                                    .data
+                                    .passwords
+                                    .iter()
+                                    .chain(&self.store.data.history)
+                                {
+                                    if ui.button(&item.label).clicked() {
+                                        match config::secret(&item.id) {
+                                            Ok(password) => {
+                                                form.password = Zeroizing::new(password)
+                                            }
+                                            Err(e) => form.error = format!("{e:#}"),
+                                        }
+                                        ui.close_menu();
+                                    }
+                                }
+                            });
+                        }
+                    });
+                ui.add_space(ui.spacing().item_spacing.y);
+                ui.horizontal(|ui| {
+                    ui.set_height(footer_height);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let action = if form.connect_only {
+                            "连接"
+                        } else {
+                            "保存并连接"
+                        };
+                        connect = crate::theme::primary(
+                            ui,
+                            action,
+                            palette,
+                            Vec2::new(100.0, footer_height),
+                        )
+                        .clicked();
+                        if !form.connect_only {
+                            save = ui.button("保存会话").clicked();
+                        }
+                        test = ui
+                            .add_enabled(self.probe.is_none(), egui::Button::new("测试连接"))
+                            .clicked();
+                        cancel = ui.button("取消").clicked();
+                    });
+                });
+            },
+        );
         if let Some(rsa) = generate
             && let Some(path) = rfd::FileDialog::new()
                 .set_file_name(if rsa { "id_rsa" } else { "id_ed25519" })
@@ -2336,232 +2394,244 @@ impl App {
         let mut save = false;
         let mut cancel = false;
         let palette = crate::theme::Palette::new(settings.background);
-        let content_height = (ctx.screen_rect().height() - 270.0).clamp(280.0, 470.0);
-        egui::Window::new("设置")
-            .default_width(800.0)
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .show(ctx, |ui| {
-                ui.label(RichText::new("配置你的工作空间与终端。").color(palette.muted));
-                ui.add_space(10.0);
-                ui.horizontal_top(|ui| {
-                    ui.set_height(content_height);
-                    ui.vertical(|ui| {
-                        ui.set_width(100.0);
-                        for (index, label) in ["外观", "终端", "快捷键", "文件与存储", "密码"]
-                            .iter()
-                            .enumerate()
+        crate::theme::dialog(
+            ctx,
+            "设置",
+            Vec2::new(800.0, 520.0),
+            egui::Margin::symmetric(26, 20),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add_space(6.0);
+            ui.label(RichText::new("设置").size(23.0).strong());
+            ui.label(RichText::new("配置你的工作空间与终端。").color(palette.muted));
+            ui.separator();
+            let footer_height = 36.0;
+            let separator_height = 6.0;
+            let content_height = ui.available_height()
+                - footer_height
+                - separator_height
+                - 2.0 * ui.spacing().item_spacing.y;
+            ui.horizontal_top(|ui| {
+                ui.set_height(content_height);
+                ui.vertical(|ui| {
+                    ui.set_width(112.0);
+                    for (index, label) in ["外观", "终端", "快捷键", "文件与存储", "密码"]
+                        .iter()
+                        .enumerate()
+                    {
+                        if ui
+                            .add_sized(
+                                [ui.available_width(), 36.0],
+                                egui::Button::new(*label)
+                                    .selected(self.settings_page == index)
+                                    .frame(false),
+                            )
+                            .clicked()
                         {
-                            if ui
-                                .add_sized(
-                                    [100.0, 36.0],
-                                    egui::Button::new(*label)
-                                        .selected(self.settings_page == index)
-                                        .frame(false),
-                                )
-                                .clicked()
-                            {
-                                self.settings_page = index;
-                            }
+                            self.settings_page = index;
                         }
-                    });
-                    ui.separator();
-                    ui.vertical(|ui| {
-                        ui.set_min_width(540.0);
-                        ui.set_min_height(content_height);
-                        egui::ScrollArea::vertical()
-                            .id_salt(("settings-page", self.settings_page))
-                            .max_height(content_height)
-                            .show(ui, |ui| {
-                                if self.settings_page == 0 {
-                                    ui.heading("外观");
-                                    ui.label("选择整体界面颜色，保存后应用到所有窗口。");
-                                    ui.add_space(14.0);
-                                    ui.horizontal(|ui| {
-                                        ui.label("背景颜色");
-                                        ui.color_edit_button_srgb(&mut settings.background);
-                                    });
-                                    ui.add_space(12.0);
-                                    if ui.button("恢复默认配色").clicked() {
-                                        settings.background = Settings::default().background;
-                                    }
-                                }
-                                if self.settings_page == 1 {
-                                    ui.heading("终端");
-                                    ui.add(
-                                        egui::Slider::new(&mut settings.font_size, 8.0..=48.0)
-                                            .text("终端字号"),
-                                    );
-                                    ui.horizontal(|ui| {
-                                        ui.label("搜索本机字体");
-                                        ui.text_edit_singleline(&mut self.font_filter);
-                                        if ui.button("重新读取").clicked() {
-                                            self.font_catalog.clear();
-                                        }
-                                    });
-                                    for (label, field) in [
-                                        ("西文字体文件", &mut settings.font_file),
-                                        ("中文字体文件", &mut settings.cjk_font_file),
-                                    ] {
-                                        ui.horizontal(|ui| {
-                                            ui.label(label);
-                                            ui.text_edit_singleline(field);
-                                            ui.menu_button("本机字体", |ui| {
-                                                let filter = self.font_filter.to_lowercase();
-                                                egui::ScrollArea::vertical()
-                                                    .max_height(240.0)
-                                                    .show(ui, |ui| {
-                                                        for (name, path) in self
-                                                            .font_catalog
-                                                            .iter()
-                                                            .filter(|(n, _)| {
-                                                                n.to_lowercase().contains(&filter)
-                                                            })
-                                                        {
-                                                            if ui
-                                                                .selectable_label(
-                                                                    field == path,
-                                                                    name,
-                                                                )
-                                                                .clicked()
-                                                            {
-                                                                *field = path.clone();
-                                                                ui.close_menu();
-                                                            }
-                                                        }
-                                                    });
-                                            });
-                                            if ui.button("选择").clicked()
-                                                && let Some(path) = rfd::FileDialog::new()
-                                                    .add_filter("字体", &["ttf", "otf", "ttc"])
-                                                    .pick_file()
-                                            {
-                                                *field = path.to_string_lossy().into_owned();
-                                            }
-                                        });
-                                    }
-                                    ui.label("留空使用系统等宽字体和中文字体。");
-                                    if ui.button("预览字体").clicked() {
-                                        crate::fonts::load(ctx, settings);
-                                    }
-                                    ui.monospace("JayXTerm 0123456789 · 中文字体预览");
-                                    ui.add(
-                                        egui::Slider::new(&mut settings.scrollback, 100..=100_000)
-                                            .logarithmic(true)
-                                            .text("新终端历史行数"),
-                                    );
-                                    ui.checkbox(&mut settings.highlight_keywords, "高亮日志关键词");
-                                    ui.checkbox(&mut settings.copy_on_select, "鼠标选择后自动复制");
-                                    ui.checkbox(
-                                        &mut settings.ctrl_v_paste,
-                                        "Ctrl+V 粘贴（关闭后交给终端程序）",
-                                    );
-                                    ui.checkbox(
-                                        &mut settings.quick_passwords,
-                                        "密码提示旁显示快捷密码候选",
-                                    );
-                                    ui.checkbox(
-                                        &mut settings.predictive_echo,
-                                        "预测输入回显（仅对已确认回显的英文命令生效）",
-                                    );
-                                    ui.horizontal(|ui| {
-                                        ui.label("新会话编码");
-                                        egui::ComboBox::from_id_salt("default-encoding")
-                                            .selected_text(&settings.default_encoding)
-                                            .show_ui(ui, |ui| {
-                                                for e in ["utf-8", "gbk", "gb2312"] {
-                                                    ui.selectable_value(
-                                                        &mut settings.default_encoding,
-                                                        e.into(),
-                                                        e,
-                                                    );
-                                                }
-                                            });
-                                    });
-                                    ui.horizontal(|ui| {
-                                        ui.label("默认 Shell");
-                                        egui::ComboBox::from_id_salt("default-shell")
-                                            .selected_text(if settings.local_shell.is_empty() {
-                                                "自动"
-                                            } else {
-                                                &settings.local_shell
-                                            })
-                                            .show_ui(ui, |ui| {
-                                                ui.selectable_value(
-                                                    &mut settings.local_shell,
-                                                    String::new(),
-                                                    "自动",
-                                                );
-                                                for (name, path) in connection::shell_profiles() {
-                                                    ui.selectable_value(
-                                                        &mut settings.local_shell,
-                                                        path,
-                                                        name,
-                                                    );
-                                                }
-                                            });
-                                    });
-                                }
-                                if self.settings_page == 2 {
-                                    ui.heading("快捷键");
-                                    for (name, label) in [
-                                        ("local", "打开本地终端"),
-                                        ("window", "新窗口"),
-                                        ("search", "终端查找"),
-                                        ("next_tab", "下一个标签"),
-                                        ("previous_tab", "上一个标签"),
-                                        ("next_window", "下一个窗口"),
-                                    ] {
-                                        ui.horizontal(|ui| {
-                                            ui.label(label);
-                                            ui.text_edit_singleline(
-                                                settings.shortcuts.entry(name.into()).or_default(),
-                                            );
-                                        });
-                                    }
-                                    ui.label(
-                            "格式：Ctrl+Shift+T；支持 Ctrl、Alt、Shift、Tab 和方向键。留空禁用。",
-                        );
-                                }
-                                if self.settings_page == 3 {
-                                    ui.heading("文件与存储");
-                                    ui.label("拖放缓存目录（留空使用配置目录下的 drag-cache）");
-                                    ui.horizontal(|ui| {
-                                        ui.text_edit_singleline(&mut settings.cache_directory);
-                                        if ui.button("选择目录").clicked()
-                                            && let Some(path) = rfd::FileDialog::new().pick_folder()
-                                        {
-                                            settings.cache_directory =
-                                                path.to_string_lossy().into_owned();
-                                        }
-                                    });
-                                    ui.label(format!("配置位置：{}", self.store.path.display()));
-                                }
-                                if self.settings_page == 4 {
-                                    ui.heading("密码");
-                                    ui.checkbox(
-                                        &mut settings.save_history,
-                                        "加密保存成功连接的历史密码（最多 50 条）",
-                                    );
-                                    ui.label(
-                                        "关闭并保存会清空历史密码。会话凭据和快捷密码本独立管理。",
-                                    );
-                                    ui.add_space(15.0);
-                                    if ui.button("打开快捷密码本").clicked() {
-                                        self.vault_open = true;
-                                    }
-                                    ui.label("密码保存在操作系统凭据库中。");
-                                }
-                            });
-                    });
+                    }
                 });
                 ui.separator();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    save = crate::theme::primary(ui, "保存设置", palette, Vec2::new(95.0, 34.0))
-                        .clicked();
-                    cancel = ui.button("取消").clicked();
+                ui.vertical(|ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_height(content_height);
+                    egui::ScrollArea::vertical()
+                        .id_salt(("settings-page", self.settings_page))
+                        .max_height(content_height)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.add_space(8.0);
+                            ui.spacing_mut().text_edit_width =
+                                (ui.available_width() - 260.0).clamp(100.0, 280.0);
+                            ui.style_mut()
+                                .text_styles
+                                .insert(egui::TextStyle::Heading, egui::FontId::proportional(16.0));
+                            if self.settings_page == 0 {
+                                ui.heading("外观");
+                                ui.label("选择整体界面颜色，保存后应用到所有窗口。");
+                                ui.add_space(14.0);
+                                ui.horizontal(|ui| {
+                                    ui.label("背景颜色");
+                                    ui.color_edit_button_srgb(&mut settings.background);
+                                });
+                                ui.add_space(12.0);
+                                if ui.button("恢复默认配色").clicked() {
+                                    settings.background = Settings::default().background;
+                                }
+                            }
+                            if self.settings_page == 1 {
+                                ui.heading("终端");
+                                ui.add(
+                                    egui::Slider::new(&mut settings.font_size, 8.0..=48.0)
+                                        .text("终端字号"),
+                                );
+                                ui.horizontal(|ui| {
+                                    ui.label("搜索本机字体");
+                                    ui.text_edit_singleline(&mut self.font_filter);
+                                    if ui.button("重新读取").clicked() {
+                                        self.font_catalog.clear();
+                                    }
+                                });
+                                for (label, field) in [
+                                    ("西文字体文件", &mut settings.font_file),
+                                    ("中文字体文件", &mut settings.cjk_font_file),
+                                ] {
+                                    ui.horizontal(|ui| {
+                                        ui.label(label);
+                                        ui.text_edit_singleline(field);
+                                        ui.menu_button("本机字体", |ui| {
+                                            let filter = self.font_filter.to_lowercase();
+                                            egui::ScrollArea::vertical().max_height(240.0).show(
+                                                ui,
+                                                |ui| {
+                                                    for (name, path) in
+                                                        self.font_catalog.iter().filter(|(n, _)| {
+                                                            n.to_lowercase().contains(&filter)
+                                                        })
+                                                    {
+                                                        if ui
+                                                            .selectable_label(field == path, name)
+                                                            .clicked()
+                                                        {
+                                                            *field = path.clone();
+                                                            ui.close_menu();
+                                                        }
+                                                    }
+                                                },
+                                            );
+                                        });
+                                        if ui.button("选择").clicked()
+                                            && let Some(path) = rfd::FileDialog::new()
+                                                .add_filter("字体", &["ttf", "otf", "ttc"])
+                                                .pick_file()
+                                        {
+                                            *field = path.to_string_lossy().into_owned();
+                                        }
+                                    });
+                                }
+                                ui.label("留空使用系统等宽字体和中文字体。");
+                                if ui.button("预览字体").clicked() {
+                                    crate::fonts::load(ctx, settings);
+                                }
+                                ui.monospace("JayXTerm 0123456789 · 中文字体预览");
+                                ui.add(
+                                    egui::Slider::new(&mut settings.scrollback, 100..=100_000)
+                                        .logarithmic(true)
+                                        .text("新终端历史行数"),
+                                );
+                                ui.checkbox(&mut settings.highlight_keywords, "高亮日志关键词");
+                                ui.checkbox(&mut settings.copy_on_select, "鼠标选择后自动复制");
+                                ui.checkbox(
+                                    &mut settings.ctrl_v_paste,
+                                    "Ctrl+V 粘贴（关闭后交给终端程序）",
+                                );
+                                ui.checkbox(
+                                    &mut settings.quick_passwords,
+                                    "密码提示旁显示快捷密码候选",
+                                );
+                                ui.checkbox(
+                                    &mut settings.predictive_echo,
+                                    "预测输入回显（仅对已确认回显的英文命令生效）",
+                                );
+                                ui.horizontal(|ui| {
+                                    ui.label("新会话编码");
+                                    egui::ComboBox::from_id_salt("default-encoding")
+                                        .selected_text(&settings.default_encoding)
+                                        .show_ui(ui, |ui| {
+                                            for e in ["utf-8", "gbk", "gb2312"] {
+                                                ui.selectable_value(
+                                                    &mut settings.default_encoding,
+                                                    e.into(),
+                                                    e,
+                                                );
+                                            }
+                                        });
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("默认 Shell");
+                                    egui::ComboBox::from_id_salt("default-shell")
+                                        .selected_text(if settings.local_shell.is_empty() {
+                                            "自动"
+                                        } else {
+                                            &settings.local_shell
+                                        })
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(
+                                                &mut settings.local_shell,
+                                                String::new(),
+                                                "自动",
+                                            );
+                                            for (name, path) in connection::shell_profiles() {
+                                                ui.selectable_value(
+                                                    &mut settings.local_shell,
+                                                    path,
+                                                    name,
+                                                );
+                                            }
+                                        });
+                                });
+                            }
+                            if self.settings_page == 2 {
+                                ui.heading("快捷键");
+                                for (name, label) in [
+                                    ("local", "打开本地终端"),
+                                    ("window", "新窗口"),
+                                    ("search", "终端查找"),
+                                    ("next_tab", "下一个标签"),
+                                    ("previous_tab", "上一个标签"),
+                                    ("next_window", "下一个窗口"),
+                                ] {
+                                    ui.horizontal(|ui| {
+                                        ui.label(label);
+                                        ui.text_edit_singleline(
+                                            settings.shortcuts.entry(name.into()).or_default(),
+                                        );
+                                    });
+                                }
+                                ui.label("快捷键支持 Ctrl、Alt、Shift、Tab 和方向键，例如 Ctrl+Shift+T。留空禁用。");
+                            }
+                            if self.settings_page == 3 {
+                                ui.heading("文件与存储");
+                                ui.label("拖放缓存目录（留空使用配置目录下的 drag-cache）");
+                                ui.horizontal(|ui| {
+                                    ui.text_edit_singleline(&mut settings.cache_directory);
+                                    if ui.button("选择目录").clicked()
+                                        && let Some(path) = rfd::FileDialog::new().pick_folder()
+                                    {
+                                        settings.cache_directory =
+                                            path.to_string_lossy().into_owned();
+                                    }
+                                });
+                                ui.label(format!("配置位置：{}", self.store.path.display()));
+                            }
+                            if self.settings_page == 4 {
+                                ui.heading("密码");
+                                ui.checkbox(
+                                    &mut settings.save_history,
+                                    "加密保存成功连接的历史密码（最多 50 条）",
+                                );
+                                ui.label(
+                                    "关闭并保存会清空历史密码。会话凭据和快捷密码本独立管理。",
+                                );
+                                ui.add_space(15.0);
+                                if ui.button("打开快捷密码本").clicked() {
+                                    self.vault_open = true;
+                                }
+                                ui.label("密码保存在操作系统凭据库中。");
+                            }
+                        });
                 });
             });
+            ui.add(egui::Separator::default().spacing(separator_height));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                save =
+                    crate::theme::primary(ui, "保存设置", palette, Vec2::new(80.0, footer_height))
+                        .clicked();
+                cancel = ui.button("取消").clicked();
+            });
+        });
         if save {
             let mut bindings = std::collections::HashSet::new();
             let valid = settings.shortcuts.values().all(|value| {
@@ -2890,7 +2960,8 @@ impl eframe::App for App {
                 ViewportId::from_hash_of(("workspace", id)),
                 egui::ViewportBuilder::default()
                     .with_title(format!("JayXTerm · 窗口 {}", id + 1))
-                    .with_inner_size([1180.0, 780.0]),
+                    .with_inner_size([1180.0, 780.0])
+                    .with_min_inner_size(crate::MIN_WORKSPACE_SIZE),
                 |ctx, _| {
                     self.workspace_ui(ctx, id);
                     if ctx.input(|i| i.viewport().close_requested()) {

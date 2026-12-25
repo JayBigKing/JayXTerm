@@ -36,6 +36,11 @@ fn system_cjk(path: &str) -> Option<FontData> {
     })?;
     let mut font = FontData::from_owned(bytes);
     font.index = index;
+    // The Hiragino Sans GB ink sits above egui's Latin line box. Align it
+    // with Helvetica so text inputs don't clip the top of Chinese glyphs.
+    if path.ends_with("/Hiragino Sans GB.ttc") {
+        font.tweak.y_offset_factor = 0.20;
+    }
     Some(font)
 }
 

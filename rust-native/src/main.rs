@@ -11,6 +11,8 @@ mod terminal;
 mod theme;
 mod verify;
 
+const MIN_WORKSPACE_SIZE: [f32; 2] = [720.0, 480.0];
+
 fn main() {
     if let Err(error) = run() {
         eprintln!("JayXTerm: {error:#}");
@@ -63,7 +65,7 @@ fn run() -> anyhow::Result<()> {
         renderer: eframe::Renderer::Wgpu,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([720.0, 480.0])
+            .with_min_inner_size(MIN_WORKSPACE_SIZE)
             .with_icon(eframe::icon_data::from_png_bytes(include_bytes!(
                 "../../assets/jayxterm.png"
             ))?),
