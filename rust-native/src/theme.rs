@@ -55,6 +55,9 @@ impl Palette {
     }
 }
 
+pub const BUTTON_HEIGHT: f32 = 36.5;
+pub const FIELD_HEIGHT: f32 = 37.0;
+
 pub fn apply(ctx: &egui::Context, rgb: [u8; 3]) -> Palette {
     let p = Palette::new(rgb);
     let mut style = (*ctx.style()).clone();
@@ -71,8 +74,10 @@ pub fn apply(ctx: &egui::Context, rgb: [u8; 3]) -> Palette {
         .text_styles
         .insert(egui::TextStyle::Heading, FontId::proportional(24.0));
     style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-    style.spacing.button_padding = Vec2::new(12.0, 7.0);
-    style.spacing.interact_size = Vec2::new(32.0, 30.0);
+    let button_font = &style.text_styles[&egui::TextStyle::Button];
+    let line_height = ctx.fonts(|fonts| fonts.row_height(button_font));
+    style.spacing.button_padding = Vec2::new(13.0, ((BUTTON_HEIGHT - line_height) / 2.0).max(0.0));
+    style.spacing.interact_size = Vec2::new(32.0, BUTTON_HEIGHT);
     style.spacing.window_margin = egui::Margin::same(20);
     let mut visuals = if p.light {
         egui::Visuals::light()
@@ -95,6 +100,7 @@ pub fn apply(ctx: &egui::Context, rgb: [u8; 3]) -> Palette {
         &mut visuals.widgets.open,
     ] {
         widgets.corner_radius = egui::CornerRadius::same(6);
+        widgets.expansion = 0.0;
         widgets.bg_fill = p.chrome;
         widgets.weak_bg_fill = p.chrome;
         widgets.bg_stroke = Stroke::new(1.0_f32, p.line);
@@ -112,12 +118,70 @@ pub fn apply(ctx: &egui::Context, rgb: [u8; 3]) -> Palette {
     p
 }
 
+pub fn singleline<'a>(
+    ui: &egui::Ui,
+    text: &'a mut String,
+    size: f32,
+    height: f32,
+    padding: i8,
+) -> egui::TextEdit<'a> {
+    // egui 0.31 hit-tests relative to the inner rect, before vertical alignment.
+    // Center that rect too, so clicking a glyph places the caret at that glyph.
+    let font = FontId::proportional(size);
+    let line_height = ui.fonts(|fonts| fonts.row_height(&font));
+    let inset = ((height - line_height) / 2.0 - 1.0).max(0.0) as i8;
+    egui::TextEdit::singleline(text)
+        .font(font)
+        .vertical_align(egui::Align::Center)
+        .margin(egui::Margin::symmetric(padding, inset))
+        .min_size(Vec2::new(0.0, height))
+}
+
+pub fn field<'a>(ui: &egui::Ui, text: &'a mut String) -> egui::TextEdit<'a> {
+    singleline(ui, text, 13.0, FIELD_HEIGHT, 13)
+}
+
+pub fn session_field<'a>(ui: &egui::Ui, text: &'a mut String) -> egui::TextEdit<'a> {
+    singleline(ui, text, 11.0, FIELD_HEIGHT, 13).desired_width(f32::INFINITY)
+}
+
+pub fn text_line(ui: &mut egui::Ui, height: f32, text: egui::RichText) {
+    let size = Vec2::new(ui.available_width(), height);
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_height(height);
+            ui.add(egui::Label::new(text).truncate());
+        },
+    );
+}
+
+pub fn dialog_actions(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
+    let size = Vec2::new(ui.available_width(), BUTTON_HEIGHT);
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 9.0;
+            ui.spacing_mut().button_padding = Vec2::new(9.0, 6.0);
+            buttons(ui);
+        },
+    );
+}
+
 pub fn primary(ui: &mut egui::Ui, text: &str, p: Palette, size: Vec2) -> egui::Response {
     ui.add_sized(
         size,
-        egui::Button::new(egui::RichText::new(text).color(p.on_accent).strong())
-            .fill(p.accent)
-            .stroke(Stroke::NONE),
+        egui::Button::new(
+            egui::RichText::new(text)
+                .size(13.0)
+                .color(p.on_accent)
+                .strong(),
+        )
+        .truncate()
+        .fill(p.accent)
+        .stroke(Stroke::NONE),
     )
 }
 

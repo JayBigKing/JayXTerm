@@ -332,38 +332,46 @@ impl Terminal {
                 self.matches.clear();
                 self.focus_requested = true;
             }
-            ui.horizontal(|ui| {
-                ui.label("查找");
-                let field =
-                    ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(160.0));
-                let changed =
-                    field.changed() | ui.checkbox(&mut self.case_sensitive, "Aa").changed();
-                if changed {
-                    self.matches.clear();
-                    self.search(false, false);
-                }
-                if ui.button("↑").clicked() {
-                    self.search(true, true);
-                }
-                if ui.button("↓").clicked()
-                    || (field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
-                {
-                    self.search(true, ui.input(|i| i.modifiers.shift));
-                }
-                ui.label(format!(
-                    "{} / {}",
-                    if self.matches.is_empty() {
-                        0
-                    } else {
-                        self.match_index + 1
-                    },
-                    self.matches.len()
-                ));
-                if ui.button("×").clicked() {
-                    self.search_open = false;
-                    self.matches.clear();
-                    self.focus_requested = true;
-                }
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = 28.0;
+                ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+                ui.spacing_mut().button_padding = Vec2::new(8.0, 4.0);
+                let width = (ui.available_width() - 232.0).clamp(100.0, 220.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("查找");
+                    let field = ui.add(
+                        crate::theme::singleline(ui, &mut self.search, 12.0, 28.0, 9)
+                            .desired_width(width - 18.0),
+                    );
+                    let changed =
+                        field.changed() | ui.checkbox(&mut self.case_sensitive, "Aa").changed();
+                    if changed {
+                        self.matches.clear();
+                        self.search(false, false);
+                    }
+                    if ui.button("↑").clicked() {
+                        self.search(true, true);
+                    }
+                    if ui.button("↓").clicked()
+                        || (field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
+                    {
+                        self.search(true, ui.input(|i| i.modifiers.shift));
+                    }
+                    ui.label(format!(
+                        "{} / {}",
+                        if self.matches.is_empty() {
+                            0
+                        } else {
+                            self.match_index + 1
+                        },
+                        self.matches.len()
+                    ));
+                    if ui.button("×").clicked() {
+                        self.search_open = false;
+                        self.matches.clear();
+                        self.focus_requested = true;
+                    }
+                });
             });
         }
         let available = ui.available_size().max(Vec2::new(40.0, 30.0));
