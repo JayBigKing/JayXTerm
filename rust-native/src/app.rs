@@ -891,39 +891,58 @@ impl App {
             ))
             .show(ctx, |ui| {
                 ui.spacing_mut().interact_size.y = 30.5;
-                ui.spacing_mut().button_padding = Vec2::new(9.0, 6.0);
+                ui.spacing_mut().button_padding = Vec2::new(12.0, 6.0);
                 ui.horizontal_centered(|ui| {
-                    egui::Frame::new()
-                        .fill(palette.surface)
-                        .corner_radius(7)
-                        .inner_margin(egui::Margin::symmetric(7, 3))
-                        .show(ui, |ui| {
-                            ui.label(
-                                RichText::new("J›")
-                                    .monospace()
-                                    .size(18.0)
-                                    .color(palette.accent)
-                                    .strong(),
-                            );
-                        });
-                    ui.label(RichText::new("JayXTerm").strong().size(18.0));
-                    ui.add_space(24.0);
-                    if ui.available_width() > 700.0 {
+                    let bar = ui.max_rect();
+                    let (logo, _) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover());
+                    ui.painter().rect_filled(logo, 7.0, palette.surface);
+                    ui.painter().text(
+                        logo.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "J›",
+                        egui::FontId::monospace(15.0),
+                        palette.accent,
+                    );
+                    ui.add_space(1.0);
+                    ui.label(RichText::new("JayXTerm").strong());
+                    // Reserve the same space on each side of the title for the tools.
+                    let title_width = (bar.width() - 632.0).min(bar.width() / 3.0);
+                    if title_width >= 100.0 {
                         let title = self
                             .active(wid)
                             .and_then(|id| self.tabs.get(&id))
                             .map(|t| t.name.as_str())
                             .unwrap_or("概览");
-                        ui.add(
+                        let size = Vec2::new(title_width, bar.height());
+                        let mut center = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(egui::Rect::from_center_size(bar.center(), size)),
+                        );
+                        center.add_sized(
+                            size,
                             egui::Label::new(RichText::new(title).color(palette.muted)).truncate(),
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("设置").clicked() {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        ui.add_space(4.0);
+                        if ui
+                            .add_sized([63.5, 30.5], egui::Button::new("设置"))
+                            .clicked()
+                        {
                             self.settings = Some(self.store.data.settings.clone());
                         }
                         if let Some(w) = self.workspaces.get_mut(&wid) {
-                            ui.toggle_value(&mut w.files, "文件空间");
+                            if ui
+                                .add_sized(
+                                    [90.0, 30.5],
+                                    egui::Button::new("文件空间").selected(w.files),
+                                )
+                                .clicked()
+                            {
+                                w.files = !w.files;
+                            }
+                            ui.spacing_mut().button_padding.x = 18.75;
                             ui.menu_button("分屏", |ui| {
                                 if ui
                                     .add_enabled(w.groups < 4, egui::Button::new("＋ 增加分屏"))
@@ -949,6 +968,7 @@ impl App {
                                 }
                             });
                         }
+                        ui.spacing_mut().button_padding.x = 15.0;
                         ui.menu_button("工作台", |ui| {
                             ui.set_min_width(215.0);
                             if ui.button("本地终端                 Ctrl+Shift+T").clicked()
@@ -1031,79 +1051,53 @@ impl App {
                     });
                 });
             });
-        egui::TopBottomPanel::bottom("status").exact_height(32.0)
-            .frame(crate::theme::frame(palette.chrome, egui::Margin::symmetric(16, 0)))
-            .show(ctx, |ui| {
-            ui.spacing_mut().interact_size.y = 24.0;
-            ui.spacing_mut().button_padding = Vec2::new(7.0, 2.0);
-            ui.horizontal_centered(|ui| {
-                if self.active(wid).is_none() { ui.label(RichText::new("●  就绪").small().color(palette.muted)); }
-                if let Some(id) = self.active(wid)
-                    && let Some(tab) = self.tabs.get_mut(&id)
-                {
-                    ui.label(RichText::new("●").color(if tab.connected { Color32::from_rgb(133, 194, 162) } else { palette.muted }));
-                    ui.label(RichText::new(&tab.status).small().color(palette.muted));
-                    egui::ComboBox::from_id_salt("encoding")
-                        .selected_text(&tab.terminal.encoding)
-                        .width(72.0)
-                        .show_ui(ui, |ui| {
-                            for encoding in ["utf-8", "gbk", "gb2312"] {
-                                if ui
-                                    .selectable_label(
-                                        tab.terminal.encoding == encoding,
-                                        encoding.to_uppercase(),
-                                    )
-                                    .clicked()
-                                {
-                                    tab.terminal.set_encoding(encoding);
-                                }
-                            }
-                        });
-                    if ui.small_button("查找").clicked() {
-                        tab.terminal.search_open = !tab.terminal.search_open;
-                    }
-                    if !tab.terminal.notice.is_empty() {
-                        ui.label(&tab.terminal.notice);
-                    }
-                }
-                if !self.notice.is_empty() {
-                    ui.separator();
-                    ui.label(RichText::new(&self.notice).color(Color32::LIGHT_YELLOW));
-                    if ui.small_button("×").clicked() {
-                        self.notice.clear();
-                    }
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.menu_button("帮助", |ui| {
-                        ui.label("Vim 编码");
-                        ui.monospace(":set encoding=utf-8\n:set fileencodings=utf-8,gbk\n:e ++enc=gbk 文件名");
-                        ui.separator();
-                        ui.label("在底栏切换当前连接编码。SSH 当前目录可在文件面板同步。");
-                    });
-                    ui.label(RichText::new("xterm-256color").small().color(palette.muted));
-                    if ui.small_button("密码本").clicked() { self.vault_open = true; }
-                });
-            });
-        });
+        self.status_bar(ctx, wid, palette);
+        let divider = 5;
+        let inset = 5.0;
+        let gap = 3.0;
+        let count = self.workspaces[&wid].groups;
+        let width = ctx.screen_rect().width();
+        let mut sidebar_limit = (width * 0.55).min(560.0);
+        if count > 1 {
+            // Leave room for both columns, including the tab and search controls.
+            let min_split_width = 2.0 * (200.0 + inset) + gap + f32::from(divider);
+            sidebar_limit = sidebar_limit.min(width - min_split_width);
+        }
         egui::SidePanel::left("sidebar")
             .default_width(300.0)
             .min_width(224.0)
-            .max_width(560.0)
-            .frame(crate::theme::frame(
+            .max_width(sidebar_limit.max(224.0))
+            .frame(theme::frame(
                 palette.page,
-                egui::Margin::symmetric(15, 12),
+                egui::Margin {
+                    right: 13,
+                    ..egui::Margin::same(12)
+                },
             ))
             .resizable(true)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if let Some(w) = self.workspaces.get_mut(&wid) {
-                        ui.selectable_value(&mut w.sidebar_files, false, "会话");
-                        ui.selectable_value(&mut w.sidebar_files, true, "远程文件");
-                    }
-                });
-                ui.add_space(6.0);
-                ui.separator();
-                ui.add_space(8.0);
+                let modes_size = Vec2::new(ui.available_width(), 33.5);
+                ui.allocate_ui_with_layout(
+                    modes_size,
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.spacing_mut().interact_size.y = modes_size.y;
+                        ui.spacing_mut().button_padding = Vec2::new(8.0, 7.0);
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let w = self.workspaces.get_mut(&wid).unwrap();
+                        for (files, name, width) in
+                            [(false, "会话", 58.5), (true, "远程文件", 86.5)]
+                        {
+                            let button = egui::Button::new(name)
+                                .selected(w.sidebar_files == files)
+                                .corner_radius(7)
+                                .stroke(egui::Stroke::NONE);
+                            if ui.add_sized([width, modes_size.y], button).clicked() {
+                                w.sidebar_files = files;
+                            }
+                        }
+                    },
+                );
                 let file_mode = self.workspaces.get(&wid).is_some_and(|w| w.sidebar_files);
                 if file_mode {
                     if let Some(id) = self.active(wid) {
@@ -1112,22 +1106,45 @@ impl App {
                         ui.label("连接后浏览远程文件");
                     }
                 } else {
-                    ui.label(RichText::new("会话列表").small().color(palette.muted));
                     let w = self.workspaces.get_mut(&wid).unwrap();
-                    ui.add(
-                        egui::TextEdit::singleline(&mut w.filter)
-                            .hint_text("搜索主机 / 名称 / 分组")
-                            .desired_width(f32::INFINITY),
-                    );
+                    ui.add_space(14.0);
+                    let new_session = egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(3, 0))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            egui::Frame::new()
+                                .inner_margin(egui::Margin::symmetric(5, 0))
+                                .show(ui, |ui| {
+                                    theme::text_line(
+                                        ui,
+                                        15.0,
+                                        RichText::new("会话列表").small().color(palette.muted),
+                                    );
+                                });
+                            ui.add_space(14.0);
+                            let search = ui.add(
+                                theme::singleline(ui, &mut w.filter, 11.0, 35.0, 25)
+                                    .hint_text("搜索名称、主机、分组")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            let lens = search.rect.left_center() + Vec2::new(14.0, -1.0);
+                            let stroke = egui::Stroke::new(1.2_f32, palette.muted);
+                            ui.painter().circle_stroke(lens, 3.5, stroke);
+                            ui.painter().line_segment(
+                                [lens + Vec2::splat(2.5), lens + Vec2::splat(5.5)],
+                                stroke,
+                            );
+                            ui.add_space(12.0);
+                            theme::primary(
+                                ui,
+                                "＋ 新建会话",
+                                palette,
+                                Vec2::new(ui.available_width(), BUTTON_HEIGHT),
+                            )
+                        })
+                        .inner;
                     let filter = w.filter.to_lowercase();
-                    if crate::theme::primary(
-                        ui,
-                        "＋  新建会话",
-                        palette,
-                        Vec2::new(ui.available_width(), 36.0),
-                    )
-                    .clicked()
-                    {
+                    if new_session.clicked() {
                         self.actions.push(Action::Edit(
                             wid,
                             Session {
@@ -1136,7 +1153,7 @@ impl App {
                             },
                         ));
                     }
-                    ui.add_space(8.0);
+                    ui.add_space(12.0);
                     let mut grouped = BTreeMap::<String, Vec<Session>>::new();
                     for s in &self.store.data.sessions {
                         if format!("{} {} {} {}", s.name, s.host, s.username, s.group)
@@ -1188,7 +1205,7 @@ impl App {
                                             rect.min + Vec2::new(47.0, 10.0),
                                             egui::Align2::LEFT_TOP,
                                             &session.name,
-                                            egui::FontId::proportional(13.0),
+                                            egui::FontId::proportional(12.0),
                                             palette.ink,
                                         );
                                         painter.text(
@@ -1235,22 +1252,42 @@ impl App {
             });
         self.repair_active();
         egui::CentralPanel::default()
-            .frame(crate::theme::frame(palette.page, egui::Margin::ZERO))
+            .frame(theme::frame(
+                palette.page,
+                egui::Margin {
+                    left: divider,
+                    ..egui::Margin::ZERO
+                },
+            ))
             .show(ctx, |ui| {
-                let count = self.workspaces.get(&wid).unwrap().groups;
-                let area = ui.available_rect_before_wrap();
-                let gap = 2.0;
+                let mut area = ui.available_rect_before_wrap();
+                if count > 1 || self.active(wid).is_some() {
+                    area = area.shrink(inset);
+                }
+                let columns = if count == 1 { 1 } else { 2 };
+                let width = if columns == 1 {
+                    area.width()
+                } else {
+                    (area.width() - gap) / 2.0
+                };
+                let height = if count <= 2 {
+                    area.height()
+                } else {
+                    (area.height() - gap) / 2.0
+                };
                 for group in 0..count {
-                    let columns = if count == 1 { 1 } else { 2 };
-                    let rows = if count > 2 { 2 } else { 1 };
                     let size = Vec2::new(
-                        (area.width() - gap * (columns - 1) as f32) / columns as f32,
-                        (area.height() - gap * (rows - 1) as f32) / rows as f32,
+                        if count == 3 && group == 2 {
+                            area.width()
+                        } else {
+                            width
+                        },
+                        height,
                     );
                     let min = area.min
                         + Vec2::new(
-                            (group % columns) as f32 * (size.x + gap),
-                            (group / columns) as f32 * (size.y + gap),
+                            (group % columns) as f32 * (width + gap),
+                            (group / columns) as f32 * (height + gap),
                         );
                     ui.scope_builder(
                         egui::UiBuilder::new()
@@ -1262,6 +1299,103 @@ impl App {
             });
         self.dialogs(ctx, wid);
     }
+    fn status_bar(&mut self, ctx: &egui::Context, wid: u64, palette: theme::Palette) {
+        egui::TopBottomPanel::bottom("status")
+            .exact_height(29.0)
+            .frame(crate::theme::frame(
+                palette.chrome,
+                egui::Margin::symmetric(16, 0),
+            ))
+            .show(ctx, |ui| {
+                ui.spacing_mut().interact_size.y = 20.0;
+                ui.spacing_mut().button_padding = Vec2::new(6.0, 2.0);
+                ui.spacing_mut().icon_width = 12.0;
+                for style in [
+                    egui::TextStyle::Body,
+                    egui::TextStyle::Button,
+                    egui::TextStyle::Small,
+                ] {
+                    ui.style_mut()
+                        .text_styles
+                        .insert(style, egui::FontId::proportional(10.0));
+                }
+                ui.horizontal_centered(|ui| {
+                    if self.active(wid).is_none() {
+                        ui.label(RichText::new("●  就绪").color(palette.muted));
+                    }
+                    if let Some(id) = self.active(wid)
+                        && let Some(tab) = self.tabs.get_mut(&id)
+                    {
+                        let lamp = if tab.connected {
+                            Color32::from_rgb(133, 194, 162)
+                        } else {
+                            palette.muted
+                        };
+                        ui.label(RichText::new("●").color(lamp));
+                        ui.scope(|ui| {
+                            ui.set_max_width(150.0);
+                            let status = RichText::new(&tab.status).color(palette.muted);
+                            ui.add(egui::Label::new(status).truncate())
+                                .on_hover_text(&tab.status);
+                        });
+                        egui::ComboBox::from_id_salt("encoding")
+                            .selected_text(tab.terminal.encoding.to_uppercase())
+                            .width(99.0)
+                            .show_ui(ui, |ui| {
+                                for encoding in ["utf-8", "gbk", "gb2312"] {
+                                    if ui
+                                        .selectable_label(
+                                            tab.terminal.encoding == encoding,
+                                            encoding.to_uppercase(),
+                                        )
+                                        .clicked()
+                                    {
+                                        tab.terminal.set_encoding(encoding);
+                                    }
+                                }
+                            });
+                        if ui.button("查找").clicked() {
+                            tab.terminal.search_open = !tab.terminal.search_open;
+                        }
+                        if !tab.terminal.notice.is_empty() {
+                            ui.scope(|ui| {
+                                ui.set_max_width((ui.available_width() - 320.0).max(40.0));
+                                ui.add(egui::Label::new(&tab.terminal.notice).truncate())
+                                    .on_hover_text(&tab.terminal.notice);
+                            });
+                        }
+                    }
+                    if !self.notice.is_empty() {
+                        ui.separator();
+                        ui.scope(|ui| {
+                            ui.set_max_width((ui.available_width() - 230.0).max(40.0));
+                            let message = RichText::new(&self.notice).color(Color32::LIGHT_YELLOW);
+                            ui.add(egui::Label::new(message).truncate())
+                                .on_hover_text(&self.notice);
+                        });
+                        if ui.button("×").clicked() {
+                            self.notice.clear();
+                        }
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.menu_button("帮助", |ui| {
+                            ui.label("Vim 编码");
+                            ui.monospace(concat!(
+                                ":set encoding=utf-8\n",
+                                ":set fileencodings=utf-8,gbk\n",
+                                ":e ++enc=gbk 文件名"
+                            ));
+                            ui.separator();
+                            ui.label("在底栏切换当前连接编码。SSH 当前目录可在文件面板同步。");
+                        });
+                        ui.label(RichText::new("xterm-256color").small().color(palette.muted));
+                        if ui.button("密码本").clicked() {
+                            self.vault_open = true;
+                        }
+                    });
+                });
+            });
+    }
     fn group_ui(&mut self, ui: &mut egui::Ui, wid: u64, group: usize, settings: &Settings) {
         let palette = crate::theme::Palette::new(settings.background);
         let mut active = self.workspaces[&wid].active[group];
@@ -1272,20 +1406,32 @@ impl App {
             .map(|t| t.id)
             .collect();
         let area = ui.available_rect_before_wrap();
+        ui.set_clip_rect(ui.clip_rect().intersect(area));
+        let tab_height = 31.0;
         if active.is_some() {
-            ui.painter().rect_filled(area, 0.0, palette.terminal);
+            ui.painter().rect_filled(area, 5.0, palette.terminal);
+            let header = egui::Rect::from_min_size(area.min, Vec2::new(area.width(), tab_height));
+            ui.painter().rect_filled(header, 0.0, palette.chrome);
         }
+        let row_spacing = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
         egui::ScrollArea::horizontal()
             .id_salt("tabs")
+            .max_height(tab_height)
             .show(ui, |ui| {
+                ui.spacing_mut().interact_size.y = tab_height;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for id in &tab_ids {
                         let tab = &self.tabs[id];
-                        let width =
-                            (tab.name.chars().count() as f32 * 8.0 + 67.0).clamp(140.0, 220.0);
+                        let title = ui.painter().layout_no_wrap(
+                            tab.name.clone(),
+                            egui::FontId::proportional(12.0),
+                            palette.ink,
+                        );
+                        let width = (title.size().x + 58.0).clamp(80.0, 220.0);
                         let (rect, response) = ui.allocate_exact_size(
-                            Vec2::new(width, 38.0),
+                            Vec2::new(width, tab_height),
                             egui::Sense::click_and_drag(),
                         );
                         let selected = active == Some(*id);
@@ -1299,22 +1445,24 @@ impl App {
                             },
                         );
                         ui.painter().circle_filled(
-                            rect.min + Vec2::new(16.0, 19.0),
-                            3.5,
+                            rect.left_center() + Vec2::new(13.0, -1.0),
+                            4.0,
                             if tab.connected {
                                 Color32::from_rgb(133, 194, 162)
                             } else {
                                 Color32::from_rgb(222, 155, 142)
                             },
                         );
-                        let label_rect = rect.shrink2(Vec2::new(30.0, 0.0));
-                        ui.painter().with_clip_rect(label_rect).text(
-                            rect.min + Vec2::new(29.0, 19.0),
-                            egui::Align2::LEFT_CENTER,
-                            &tab.name,
-                            egui::FontId::proportional(12.0),
-                            if selected { palette.ink } else { palette.muted },
-                        );
+                        let label_rect = rect.shrink2(Vec2::new(24.0, 0.0));
+                        let text_pos =
+                            label_rect.left_center() - Vec2::new(0.0, title.size().y / 2.0 + 1.0);
+                        ui.painter()
+                            .with_clip_rect(label_rect)
+                            .galley_with_override_text_color(
+                                text_pos,
+                                title,
+                                if selected { palette.ink } else { palette.muted },
+                            );
                         if selected && self.workspaces[&wid].focused == group {
                             ui.painter().line_segment(
                                 [rect.left_bottom(), rect.right_bottom()],
@@ -1322,7 +1470,7 @@ impl App {
                             );
                         }
                         let close_rect = egui::Rect::from_center_size(
-                            rect.right_center() - Vec2::new(16.0, 0.0),
+                            rect.right_center() - Vec2::new(12.5, 1.0),
                             Vec2::splat(22.0),
                         );
                         let close = ui.interact(
@@ -1379,6 +1527,7 @@ impl App {
                     }
                 });
             });
+        ui.spacing_mut().item_spacing.y = row_spacing;
         if active != self.workspaces[&wid].active[group] {
             let w = self.workspaces.get_mut(&wid).unwrap();
             w.active[group] = active;
@@ -1479,61 +1628,7 @@ impl App {
                 }
             }
         } else {
-            let spacious = area.width() > 600.0;
-            let min = area.min
-                + Vec2::new(
-                    if spacious { 68.0 } else { 28.0 },
-                    (area.height() * 0.35).max(55.0),
-                );
-            ui.scope_builder(
-                egui::UiBuilder::new()
-                    .max_rect(egui::Rect::from_min_max(min, area.max - Vec2::splat(24.0))),
-                |ui| {
-                    ui.label(
-                        RichText::new("YOUR SERVERS. ONE WORKSPACE.")
-                            .size(10.0)
-                            .color(palette.muted),
-                    );
-                    ui.add_space(12.0);
-                    ui.label(
-                        RichText::new("连接，开始工作。")
-                            .size(if spacious { 40.0 } else { 27.0 })
-                            .strong()
-                            .color(palette.ink),
-                    );
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new("终端与文件并肩，专注每一次远程操作。")
-                            .size(14.0)
-                            .color(palette.muted),
-                    );
-                    ui.add_space(22.0);
-                    if crate::theme::primary(ui, "＋  添加服务器", palette, Vec2::new(174.0, 43.0))
-                        .clicked()
-                    {
-                        self.actions.push(Action::Edit(
-                            wid,
-                            Session {
-                                encoding: settings.default_encoding.clone(),
-                                ..Session::default()
-                            },
-                        ));
-                    }
-                    ui.add_space(8.0);
-                    if ui.button("打开本地终端").clicked()
-                        && let Some(shell) = default_shell(settings)
-                    {
-                        self.actions.push(Action::Local(wid, shell));
-                    }
-                    if self.workspaces[&wid].groups > 1 {
-                        ui.label(
-                            RichText::new("拖入标签可移动到此分屏")
-                                .small()
-                                .color(palette.muted),
-                        );
-                    }
-                },
-            );
+            self.welcome(ui, wid, group, settings, area);
         }
         if let Some(payload) = egui::DragAndDrop::payload::<TabDrag>(ui.ctx())
             && ui.rect_contains_pointer(area)
@@ -1548,6 +1643,104 @@ impl App {
                 self.actions.push(Action::Move(payload.0, wid, group));
                 egui::DragAndDrop::clear_payload(ui.ctx());
             }
+        }
+    }
+    fn welcome(
+        &mut self,
+        ui: &mut egui::Ui,
+        wid: u64,
+        group: usize,
+        settings: &Settings,
+        area: egui::Rect,
+    ) {
+        let palette = theme::Palette::new(settings.background);
+        let split = self.workspaces[&wid].groups > 1;
+        let mut add = false;
+        let mut local = false;
+        if split {
+            let width = (area.width() - 16.0).min(170.0);
+            let rect = egui::Rect::from_center_size(area.center(), Vec2::new(width, 110.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.add_sized(
+                    [width, 20.0],
+                    egui::Label::new(
+                        RichText::new("拖入标签可移动到此分屏")
+                            .small()
+                            .color(palette.muted),
+                    )
+                    .truncate(),
+                );
+                let size = Vec2::new(width, BUTTON_HEIGHT);
+                add = theme::primary(ui, "＋ 添加服务器", palette, size).clicked();
+                local = ui
+                    .add_sized(size, egui::Button::new("打开本地终端"))
+                    .clicked();
+            });
+        } else {
+            let gutter = ((area.width() - 350.0) / 2.0).clamp(16.0, 50.0);
+            let width = (area.width() - gutter * 2.0).min(740.0);
+            let title_size = (width / 8.0).min(42.0);
+            let button_height = 44.5;
+            let height = 14.0 + 19.0 + 59.0 + 14.0 + 20.0 + 29.0 + button_height;
+            let rect = egui::Rect::from_center_size(area.center(), Vec2::new(width, height));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                theme::text_line(
+                    ui,
+                    14.0,
+                    RichText::new("YOUR SERVERS. ONE WORKSPACE.")
+                        .size(10.0)
+                        .extra_letter_spacing(2.0)
+                        .color(palette.muted),
+                );
+                ui.add_space(19.0);
+                theme::text_line(
+                    ui,
+                    59.0,
+                    RichText::new("连接，开始工作。")
+                        .size(title_size)
+                        .extra_letter_spacing(-1.0)
+                        .strong()
+                        .color(palette.ink),
+                );
+                ui.add_space(14.0);
+                theme::text_line(
+                    ui,
+                    20.0,
+                    RichText::new("终端与文件并肩，专注每一次远程操作。")
+                        .size(14.0)
+                        .color(palette.muted),
+                );
+                ui.add_space(29.0);
+                ui.horizontal(|ui| {
+                    ui.set_height(button_height);
+                    ui.spacing_mut().button_padding = Vec2::new(8.0, 6.0);
+                    let size = Vec2::new(170.0, button_height);
+                    add = theme::primary(ui, "＋ 添加第一台服务器", palette, size).clicked();
+                    let local_width = ui.available_width().min(124.0);
+                    local = ui
+                        .add_sized(
+                            [local_width, button_height],
+                            egui::Button::new("打开本地终端"),
+                        )
+                        .clicked();
+                });
+            });
+        }
+        if add || local {
+            self.workspaces.get_mut(&wid).unwrap().focused = group;
+        }
+        if add {
+            self.actions.push(Action::Edit(
+                wid,
+                Session {
+                    encoding: settings.default_encoding.clone(),
+                    ..Session::default()
+                },
+            ));
+        }
+        if local && let Some(shell) = default_shell(settings) {
+            self.actions.push(Action::Local(wid, shell));
         }
     }
     fn file_panel(&mut self, ui: &mut egui::Ui, id: u64) {
@@ -2146,11 +2339,10 @@ impl App {
                         .insert(egui::TextStyle::Button, field_font);
 
                     let label = |ui: &mut egui::Ui, text: &str| {
-                        ui.label(
-                            RichText::new(text)
-                                .small()
-                                .color(palette.muted)
-                                .line_height(Some(15.0)),
+                        theme::text_line(
+                            ui,
+                            15.0,
+                            RichText::new(text).small().color(palette.muted),
                         );
                         ui.add_space(7.0);
                     };

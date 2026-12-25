@@ -12,6 +12,7 @@ use alacritty_terminal::{
     },
 };
 use crossbeam_channel::{Receiver, Sender, unbounded};
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::{self, Color32, FontId, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use std::{collections::HashMap, ops::RangeInclusive};
 
@@ -376,7 +377,13 @@ impl Terminal {
         }
         let available = ui.available_size().max(Vec2::new(40.0, 30.0));
         let (outer, _) = ui.allocate_exact_size(available, Sense::hover());
-        let rect = outer.shrink2(Vec2::new(12.0, 10.0));
+        let rect = outer
+            - egui::Margin {
+                left: 14,
+                right: 10,
+                top: 12,
+                bottom: 8,
+            };
         let response = ui.interact(
             rect,
             ui.id().with(("terminal", id)),
@@ -401,13 +408,19 @@ impl Terminal {
             });
         }
         let font = FontId::monospace(settings.font_size.clamp(8.0, 48.0));
-        self.cell = ui.fonts(|f| {
-            Vec2::new(
-                f.glyph_width(&font, 'M').max(1.0),
-                f.row_height(&font) * 1.12,
-            )
-        });
-        let cols = (rect.width() / self.cell.x).floor().max(2.0) as u16;
+        let (advance, line_height) = ui.fonts(|f| (f.glyph_width(&font, 'M'), f.row_height(&font)));
+        // Match the DOM terminal's line spacing while keeping tall custom fonts intact.
+        let height = (line_height.floor() * 1.15).floor().max(line_height);
+        // Text is rasterized at physical pixel boundaries. Use that same advance
+        // for drawing, hit-testing and PTY resize so fractional widths don't drift.
+        let width = advance
+            .round_to_pixels(ui.painter().pixels_per_point())
+            .max(1.0);
+        self.cell = Vec2::new(width, height);
+        let text_offset = Vec2::new(0.0, (height - line_height) / 2.0);
+        // Keep the same scrollback gutter as the fit addon, even at the live prompt.
+        let gutter = if settings.scrollback > 0 { 14.0 } else { 0.0 };
+        let cols = ((rect.width() - gutter) / self.cell.x).floor().max(2.0) as u16;
         let rows = (rect.height() / self.cell.y).floor().max(1.0) as u16;
         if self.term.columns() != usize::from(cols) || self.term.screen_lines() != usize::from(rows)
         {
@@ -625,12 +638,23 @@ impl Terminal {
             }
         });
         let painter = ui.painter().with_clip_rect(rect);
-        let bg = crate::theme::Palette::new(settings.background).terminal;
+        let theme = crate::theme::Palette::new(settings.background);
+        let bg = theme.terminal;
         let [r, g, b, _] = bg.to_array();
         let terminal_background = [r, g, b];
         painter.rect_filled(outer, 0.0, bg);
         let content = self.term.renderable_content();
         let offset = content.display_offset;
+        if offset > 0 && gutter > 0.0 {
+            let history = self.term.history_size() as f32;
+            let thumb = (rect.height() * f32::from(rows) / (history + f32::from(rows)))
+                .max(12.0)
+                .min(rect.height());
+            let y = rect.bottom() - thumb - (rect.height() - thumb) * offset as f32 / history;
+            let marker =
+                Rect::from_min_size(Pos2::new(rect.right() - 6.0, y), Vec2::new(4.0, thumb));
+            painter.rect_filled(marker, 2.0, theme.muted);
+        }
         let cursor = content.cursor.point;
         let shape = content.cursor.shape;
         let cells: Vec<_> = content.display_iter.collect();
@@ -688,10 +712,16 @@ impl Terminal {
                 if cell.flags.contains(Flags::DIM) {
                     fg = fg.gamma_multiply(0.65);
                 }
-                painter.text(position, egui::Align2::LEFT_TOP, &text, font.clone(), fg);
+                painter.text(
+                    position + text_offset,
+                    egui::Align2::LEFT_TOP,
+                    &text,
+                    font.clone(),
+                    fg,
+                );
                 if cell.flags.contains(Flags::BOLD) {
                     painter.text(
-                        position + Vec2::new(0.35, 0.0),
+                        position + text_offset + Vec2::new(0.35, 0.0),
                         egui::Align2::LEFT_TOP,
                         text,
                         font.clone(),
@@ -767,7 +797,7 @@ impl Terminal {
                         self.cursor_rect.min + Vec2::new(index as f32 * self.cell.x, 0.0);
                     painter.rect_filled(Rect::from_min_size(position, self.cell), 0.0, bg);
                     painter.text(
-                        position,
+                        position + text_offset,
                         egui::Align2::LEFT_TOP,
                         c,
                         font.clone(),
