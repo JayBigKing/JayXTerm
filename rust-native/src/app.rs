@@ -6,9 +6,7 @@ use crate::{
 };
 use alacritty_terminal::{grid::Dimensions, term::TermMode};
 use crossbeam_channel::Sender;
-use eframe::egui::{
-    self, Color32, FontData, FontDefinitions, FontFamily, RichText, Vec2, ViewportId,
-};
+use eframe::egui::{self, Color32, RichText, Vec2, ViewportId};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -169,7 +167,7 @@ impl App {
         preview_dialog: Option<String>,
     ) -> Self {
         let preview_only = preview_only || preview_dialog.is_some();
-        load_fonts(&cc.egui_ctx, &store.data.settings);
+        crate::fonts::load(&cc.egui_ctx, &store.data.settings);
         let drag = crate::drag::Service::new(drag_cache(&store), cc.egui_ctx.clone());
         let mut app = Self {
             store,
@@ -808,7 +806,7 @@ impl App {
                             }
                         }
                         self.store.data.settings = settings;
-                        load_fonts(ctx, &self.store.data.settings);
+                        crate::fonts::load(ctx, &self.store.data.settings);
                         self.drag = crate::drag::Service::new(drag_cache(&self.store), ctx.clone());
                         self.save();
                     }
@@ -2444,7 +2442,7 @@ impl App {
                                     }
                                     ui.label("留空使用系统等宽字体和中文字体。");
                                     if ui.button("预览字体").clicked() {
-                                        load_fonts(ctx, settings);
+                                        crate::fonts::load(ctx, settings);
                                     }
                                     ui.monospace("JayXTerm 0123456789 · 中文字体预览");
                                     ui.add(
@@ -2578,7 +2576,7 @@ impl App {
         }
         if cancel {
             self.settings = None;
-            load_fonts(ctx, &self.store.data.settings);
+            crate::fonts::load(ctx, &self.store.data.settings);
         }
     }
     fn vault_dialog(&mut self, ctx: &egui::Context, wid: u64) {
@@ -3144,85 +3142,4 @@ fn consume_shortcut(input: &mut egui::InputState, value: Option<&String>) -> boo
     value
         .and_then(|v| parse_shortcut(v))
         .is_some_and(|s| input.consume_shortcut(&s))
-}
-pub fn load_fonts(ctx: &egui::Context, settings: &Settings) {
-    let mut fonts = FontDefinitions::default();
-    let latin = [
-        settings.font_file.as_str(),
-        "C:/Windows/Fonts/CascadiaMono.ttf",
-        "C:/Windows/Fonts/consola.ttf",
-        "/System/Library/Fonts/Menlo.ttc",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-    ];
-    if let Some(data) = latin.iter().filter(|p| !p.is_empty()).find_map(|p| {
-        std::fs::read(p)
-            .ok()
-            .filter(|b| ttf_parser::Face::parse(b, 0).is_ok())
-    }) {
-        fonts
-            .font_data
-            .insert("terminal".into(), FontData::from_owned(data).into());
-        fonts
-            .families
-            .get_mut(&FontFamily::Monospace)
-            .unwrap()
-            .insert(0, "terminal".into());
-    }
-    let cjk = [
-        settings.cjk_font_file.as_str(),
-        "C:/Windows/Fonts/msyh.ttc",
-        "C:/Windows/Fonts/simhei.ttf",
-        "/System/Library/Fonts/PingFang.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    ];
-    if let Some(data) = cjk.iter().filter(|p| !p.is_empty()).find_map(|p| {
-        std::fs::read(p)
-            .ok()
-            .filter(|b| ttf_parser::Face::parse(b, 0).is_ok())
-    }) {
-        fonts
-            .font_data
-            .insert("cjk".into(), FontData::from_owned(data).into());
-        fonts
-            .families
-            .get_mut(&FontFamily::Monospace)
-            .unwrap()
-            .push("cjk".into());
-    }
-    // Keep the application's UI font independent from terminal font preferences.
-    for (name, candidates) in [
-        (
-            "ui-cjk",
-            vec![
-                "C:/Windows/Fonts/msyh.ttc",
-                "/System/Library/Fonts/PingFang.ttc",
-                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-            ],
-        ),
-        (
-            "ui-latin",
-            vec![
-                "C:/Windows/Fonts/segoeui.ttf",
-                "/System/Library/Fonts/Helvetica.ttc",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            ],
-        ),
-    ] {
-        if let Some(data) = candidates.iter().find_map(|path| {
-            std::fs::read(path)
-                .ok()
-                .filter(|bytes| ttf_parser::Face::parse(bytes, 0).is_ok())
-        }) {
-            fonts
-                .font_data
-                .insert(name.into(), FontData::from_owned(data).into());
-            fonts
-                .families
-                .get_mut(&FontFamily::Proportional)
-                .unwrap()
-                .insert(0, name.into());
-        }
-    }
-    ctx.set_fonts(fonts);
-    ctx.set_visuals(egui::Visuals::dark());
 }
