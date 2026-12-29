@@ -107,7 +107,7 @@ enum Action {
     Delete(u64, String),
     NewDirectory(u64),
     Rename(u64, String),
-    Bookmark(u64),
+    ToggleBookmark(u64),
     SaveData,
 }
 #[derive(Clone)]
@@ -738,12 +738,16 @@ impl App {
                     let name = path.rsplit('/').next().unwrap_or("").to_owned();
                     self.path_prompt = Some((id, path, name));
                 }
-                Action::Bookmark(id) => {
-                    if let Some(tab) = self.tabs.get(&id).filter(|t| t.auth.is_some()) {
-                        let key = tab.auth.as_ref().unwrap().session.id.clone();
+                Action::ToggleBookmark(id) => {
+                    if let Some(tab) = self.tabs.get(&id)
+                        && let Some(auth) = &tab.auth
+                    {
+                        let key = auth.session.id.clone();
                         let path = tab.path.clone();
                         let entries = self.store.data.bookmarks.entry(key).or_default();
-                        if !entries.iter().any(|b| b.path == path) {
+                        if let Some(index) = entries.iter().position(|b| b.path == path) {
+                            entries.remove(index);
+                        } else {
                             entries.push(Bookmark {
                                 name: path
                                     .rsplit('/')
@@ -753,8 +757,8 @@ impl App {
                                     .into(),
                                 path,
                             });
-                            self.save();
                         }
+                        self.save();
                     }
                 }
                 Action::EditorSave(id, force) => {
@@ -1752,23 +1756,26 @@ impl App {
             ui.label("本地终端没有 SFTP 面板");
             return;
         };
+        let list_spacing = ui.spacing().item_spacing;
         ui.spacing_mut().interact_size.y = 30.0;
-        ui.spacing_mut().button_padding = Vec2::new(9.0, 6.0);
-        let session_id = auth.session.id.clone();
+        ui.spacing_mut().button_padding = Vec2::new(5.0, 6.0);
+        ui.spacing_mut().item_spacing = Vec2::splat(4.0);
         let area = ui.available_rect_before_wrap();
         let mut requested = None;
         let path_id = ui.id().with(("file-path", id));
+        let quick_id = ui.make_persistent_id(("quick-access", id));
+        let quick_open = ui.memory(|m| m.is_popup_open(quick_id));
         let keyboard = ui.rect_contains_pointer(area) || ui.memory(|m| m.has_focus(path_id));
         let (mut back, mut forward, mut up, mut refresh, mut edit_path) =
             (false, false, false, false, false);
-        if keyboard && !busy {
+        if keyboard && !busy && !quick_open {
             ui.input_mut(|i| {
                 back = i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft);
                 forward = i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowRight);
                 up = i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowUp);
                 refresh = i.consume_key(egui::Modifiers::NONE, egui::Key::F5);
                 edit_path = i.consume_key(egui::Modifiers::CTRL, egui::Key::L);
-                if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
+                if tab.path_editing && i.key_pressed(egui::Key::Escape) {
                     tab.path_editing = false;
                 }
             });
@@ -1777,8 +1784,141 @@ impl App {
             tab.path_editing = true;
         }
         ui.horizontal_wrapped(|ui| {
+            ui.add_enabled_ui(!busy && tab.connected, |ui| {
+                ui.menu_button("上传 ▾", |ui| {
+                    let sources = if ui.button("上传文件…").clicked() {
+                        ui.close_menu();
+                        rfd::FileDialog::new().pick_files()
+                    } else if ui.button("上传目录…").clicked() {
+                        ui.close_menu();
+                        rfd::FileDialog::new().pick_folder().map(|dir| vec![dir])
+                    } else {
+                        None
+                    };
+                    if let Some(sources) = sources {
+                        requested = Some(Operation::Upload {
+                            sources,
+                            destination: tab.path.clone(),
+                        });
+                    }
+                });
+            });
+            if ui
+                .add_enabled(!busy, egui::Button::new("新建目录"))
+                .clicked()
+            {
+                self.actions.push(Action::NewDirectory(id));
+            }
+            if ui.button("SSH 目录").clicked() {
+                if let Some(path) = tab.terminal.directory() {
+                    requested = Some(Operation::List(path.into()));
+                } else if tab.terminal.term.mode().contains(TermMode::ALT_SCREEN) {
+                    self.notice = "请先退出全屏程序，再同步 Shell 目录".into();
+                } else {
+                    self.directory_query = Some(id);
+                }
+            }
+            if busy && ui.button("取消").clicked() {
+                for t in self.tasks.iter().filter(|t| t.target == Target::Tab(id)) {
+                    t.task.cancel.store(true, Ordering::Release);
+                }
+            }
+        });
+        if !tab.transfer.is_empty() {
+            ui.label(RichText::new(&tab.transfer).small());
+        }
+        let star = ui
+            .horizontal(|ui| {
+                let control = Vec2::splat(30.0);
+                let path_width =
+                    ui.available_width() - 2.0 * (control.x + ui.spacing().item_spacing.x);
+                if tab.path_editing {
+                    let response = ui.add_sized(
+                        [path_width, control.y],
+                        theme::singleline(ui, &mut tab.path_input, 12.0, control.y, 8).id(path_id),
+                    );
+                    if edit_path {
+                        response.request_focus();
+                    }
+                    if ui.add_sized(control, egui::Button::new("↵")).clicked()
+                        || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                    {
+                        requested = Some(Operation::List(tab.path_input.clone()));
+                        tab.path_editing = false;
+                    }
+                } else {
+                    egui::ScrollArea::horizontal()
+                        .id_salt(("breadcrumbs", id))
+                        .max_width(path_width)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                if ui.small_button("/").clicked() {
+                                    requested = Some(Operation::List("/".into()));
+                                }
+                                let mut path = String::new();
+                                for part in tab.path.split('/').filter(|p| !p.is_empty()) {
+                                    path.push('/');
+                                    path.push_str(part);
+                                    if ui.small_button(part).clicked() {
+                                        requested = Some(Operation::List(path.clone()));
+                                    }
+                                    ui.label("/");
+                                }
+                            });
+                        });
+                    if ui
+                        .add_sized(control, egui::Button::new("✎"))
+                        .on_hover_text("编辑路径 Ctrl+L")
+                        .clicked()
+                    {
+                        tab.path_editing = true;
+                    }
+                }
+                ui.add_sized(control, egui::Button::new("★").selected(quick_open))
+                    .on_hover_text("快速访问")
+            })
+            .inner;
+        if star.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(quick_id));
+        }
+        // Anchor the popup to the right end of the path bar, even in a wide split.
+        let mut anchor = star.rect;
+        anchor.set_left((anchor.right() - 272.0).max(area.left()));
+        let screen = ui.ctx().screen_rect();
+        let above = anchor.top() - screen.top();
+        let below = screen.bottom() - anchor.bottom();
+        let side = if below >= above {
+            egui::AboveOrBelow::Below
+        } else {
+            egui::AboveOrBelow::Above
+        };
+        let bookmarks = self.store.data.bookmarks.get_mut(&auth.session.id);
+        let pinned = bookmarks
+            .as_ref()
+            .is_some_and(|items| items.iter().any(|b| b.path == tab.path));
+        if let Some(path) = egui::popup::popup_above_or_below_widget(
+            ui,
+            quick_id,
+            &star.with_new_rect(anchor),
+            side,
+            egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+            |ui| {
+                let margin = egui::Frame::popup(ui.style()).total_margin().sum().y;
+                ui.set_max_height(above.max(below) - margin);
+                quick_access_menu(ui, bookmarks, &mut self.actions)
+            },
+        )
+        .flatten()
+        {
+            ui.memory_mut(|m| m.close_popup());
+            tab.path_editing = false;
+            requested = Some(Operation::List(path));
+        }
+        ui.horizontal(|ui| {
             if ui
                 .add_enabled(!busy && tab.history_index > 0, egui::Button::new("←"))
+                .on_hover_text("后退 Alt+←")
                 .clicked()
                 || (back && tab.history_index > 0)
             {
@@ -1791,6 +1931,7 @@ impl App {
                     !busy && tab.history_index + 1 < tab.history.len(),
                     egui::Button::new("→"),
                 )
+                .on_hover_text("前进 Alt+→")
                 .clicked()
                 || (forward && tab.history_index + 1 < tab.history.len())
             {
@@ -1798,156 +1939,32 @@ impl App {
                 tab.navigating = Some(index);
                 requested = Some(Operation::List(tab.history[index].clone()));
             }
-            if ui.button("↑").clicked() || up {
+            if ui.button("↑").on_hover_text("上一级 Alt+↑").clicked() || up {
                 requested = Some(Operation::List(files::parent(&tab.path)));
             }
-            if ui.button("刷新").clicked() || refresh {
+            if ui.button("刷新").on_hover_text("刷新 F5").clicked() || refresh {
                 requested = Some(Operation::List(tab.path.clone()));
             }
-            if ui.button("主目录").clicked() {
-                requested = Some(Operation::List(".".into()));
-            }
-            if ui.button("/").clicked() {
-                requested = Some(Operation::List("/".into()));
-            }
-            if ui.button("SSH 目录").clicked() {
-                if let Some(path) = tab.terminal.directory() {
-                    requested = Some(Operation::List(path.into()));
-                } else if tab.terminal.term.mode().contains(TermMode::ALT_SCREEN) {
-                    self.notice = "请先退出全屏程序，再同步 Shell 目录".into();
-                } else {
-                    self.directory_query = Some(id);
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            if tab.path_editing {
-                let response = ui.add(
-                    theme::singleline(ui, &mut tab.path_input, 12.0, 30.0, 8)
-                        .id(path_id)
-                        .desired_width((ui.available_width() - 60.0).max(30.0)),
-                );
-                if edit_path {
-                    response.request_focus();
-                }
-                if ui.button("↵").clicked()
-                    || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-                {
-                    requested = Some(Operation::List(tab.path_input.clone()));
-                    tab.path_editing = false;
-                }
-            } else {
-                egui::ScrollArea::horizontal()
-                    .id_salt(("breadcrumbs", id))
-                    .max_width((ui.available_width() - 28.0).max(50.0))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            if ui.small_button("/").clicked() {
-                                requested = Some(Operation::List("/".into()));
-                            }
-                            let mut path = String::new();
-                            for part in tab.path.split('/').filter(|p| !p.is_empty()) {
-                                path.push('/');
-                                path.push_str(part);
-                                if ui.small_button(part).clicked() {
-                                    requested = Some(Operation::List(path.clone()));
-                                }
-                                ui.label("/");
-                            }
-                        });
-                    });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let label = if pinned { "已固定" } else { "固定" };
                 if ui
-                    .small_button("✎")
-                    .on_hover_text("编辑路径 Ctrl+L")
+                    .add_enabled(
+                        tab.path.starts_with('/'),
+                        egui::Button::new(label).selected(pinned),
+                    )
+                    .on_hover_text(if pinned {
+                        "取消固定当前目录"
+                    } else {
+                        "固定当前目录到快速访问"
+                    })
                     .clicked()
                 {
-                    tab.path_editing = true;
+                    self.actions.push(Action::ToggleBookmark(id));
                 }
-            }
-        });
-        let bookmarks = self
-            .store
-            .data
-            .bookmarks
-            .get(&session_id)
-            .cloned()
-            .unwrap_or_default();
-        egui::CollapsingHeader::new("快速访问")
-            .default_open(true)
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (index, bookmark) in bookmarks.iter().enumerate() {
-                        let response = ui
-                            .small_button(&bookmark.name)
-                            .on_hover_text(&bookmark.path);
-                        if response.clicked() {
-                            requested = Some(Operation::List(bookmark.path.clone()));
-                        }
-                        response.context_menu(|ui| {
-                            if let Some(bookmark) = self
-                                .store
-                                .data
-                                .bookmarks
-                                .get_mut(&session_id)
-                                .and_then(|items| items.get_mut(index))
-                            {
-                                ui.label("收藏名称");
-                                if ui.add(theme::field(ui, &mut bookmark.name)).changed() {
-                                    self.actions.push(Action::SaveData);
-                                }
-                            }
-                        });
-                        if ui.small_button("×").clicked() {
-                            self.store
-                                .data
-                                .bookmarks
-                                .get_mut(&session_id)
-                                .unwrap()
-                                .remove(index);
-                            self.actions.push(Action::SaveData);
-                        }
-                    }
-                    if ui.small_button("＋ 收藏当前目录").clicked() {
-                        self.actions.push(Action::Bookmark(id));
-                    }
-                });
             });
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(!busy && tab.connected, egui::Button::new("上传文件"))
-                .clicked()
-                && let Some(sources) = rfd::FileDialog::new().pick_files()
-            {
-                requested = Some(Operation::Upload {
-                    sources,
-                    destination: tab.path.clone(),
-                });
-            }
-            if ui
-                .add_enabled(!busy && tab.connected, egui::Button::new("上传目录"))
-                .clicked()
-                && let Some(source) = rfd::FileDialog::new().pick_folder()
-            {
-                requested = Some(Operation::Upload {
-                    sources: vec![source],
-                    destination: tab.path.clone(),
-                });
-            }
-            if ui
-                .add_enabled(!busy, egui::Button::new("新建目录"))
-                .clicked()
-            {
-                self.actions.push(Action::NewDirectory(id));
-            }
-            if busy && ui.button("取消").clicked() {
-                for t in self.tasks.iter().filter(|t| t.target == Target::Tab(id)) {
-                    t.task.cancel.store(true, Ordering::Release);
-                }
-            }
         });
-        if !tab.transfer.is_empty() {
-            ui.label(RichText::new(&tab.transfer).small());
-        }
+        ui.spacing_mut().item_spacing = list_spacing;
+        ui.spacing_mut().button_padding.x = 9.0;
         let entries = tab.entries.clone();
         let destination = tab.path.clone();
         egui::ScrollArea::vertical()
@@ -3404,6 +3421,84 @@ impl eframe::App for App {
         }
     }
 }
+fn quick_access_menu(
+    ui: &mut egui::Ui,
+    bookmarks: Option<&mut Vec<Bookmark>>,
+    actions: &mut Vec<Action>,
+) -> Option<String> {
+    let mut destination = None;
+    // The popup remembers its last size, but the panel may have been resized.
+    ui.shrink_width_to_current();
+    ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
+    ui.spacing_mut().button_padding = Vec2::new(6.0, 4.0);
+    ui.spacing_mut().interact_size.y = 28.0;
+    ui.label(RichText::new("快速访问").small().weak());
+    for (label, path) in [("主目录", "."), ("根目录", "/")] {
+        if ui.button(label).clicked() {
+            destination = Some(path.into());
+        }
+    }
+    let Some(bookmarks) = bookmarks.filter(|items| !items.is_empty()) else {
+        return destination;
+    };
+    ui.separator();
+    let mut remove = None;
+    egui::ScrollArea::vertical()
+        .max_height(220.0)
+        .show(ui, |ui| {
+            for (index, bookmark) in bookmarks.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    let name_id = ui.make_persistent_id(("bookmark-name", &bookmark.path));
+                    let editing = ui.memory(|m| m.has_focus(name_id));
+                    let control = Vec2::splat(26.0);
+                    let width =
+                        ui.available_width() - 2.0 * (control.x + ui.spacing().item_spacing.x);
+                    let mut edit = false;
+                    if editing {
+                        let field = theme::singleline(ui, &mut bookmark.name, 13.0, control.y, 4)
+                            .id(name_id);
+                        if ui.add_sized([width, control.y], field).changed() {
+                            actions.push(Action::SaveData);
+                        }
+                    } else {
+                        let name = if bookmark.name.is_empty() {
+                            &bookmark.path
+                        } else {
+                            &bookmark.name
+                        };
+                        let response = ui
+                            .add_sized([width, control.y], egui::Button::new(name).truncate())
+                            .on_hover_text(&bookmark.path);
+                        if response.clicked() {
+                            destination = Some(bookmark.path.clone());
+                        }
+                        edit = response.secondary_clicked();
+                    }
+                    if ui
+                        .add_sized(control, egui::Button::new("✎"))
+                        .on_hover_text("修改收藏名称")
+                        .clicked()
+                        || edit
+                    {
+                        ui.memory_mut(|m| m.request_focus(name_id));
+                    }
+                    if ui
+                        .add_sized(control, egui::Button::new("×"))
+                        .on_hover_text("取消固定")
+                        .clicked()
+                    {
+                        remove = Some(index);
+                    }
+                });
+            }
+        });
+    if let Some(index) = remove {
+        bookmarks.remove(index);
+        actions.push(Action::SaveData);
+    }
+    destination
+}
+
 fn shell_ready(terminal: &Terminal) -> bool {
     terminal
         .all_text()

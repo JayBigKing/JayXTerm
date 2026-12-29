@@ -5,6 +5,23 @@ const { BrowserWindow } = require("electron");
 
 const run = (win, source) => win.webContents.executeJavaScript(`(async () => {
   const $ = selector => document.querySelector(selector);
+  const openQuickAccess = panel => {
+    const list = panel.querySelector('.file-list');
+    const toolbar = panel.querySelector('.explorer-toolbar').getBoundingClientRect();
+    const star = panel.querySelector('.explorer-address [data-action="quick"]');
+    const menu = panel.querySelector('.explorer-quick');
+    const before = list.getBoundingClientRect();
+    if (menu.matches(':popover-open') || Math.abs(toolbar.bottom - before.top) > 1)
+      throw new Error('Expected closed quick access and navigation directly above the file list');
+    star.click();
+    const bounds = menu.getBoundingClientRect();
+    if (!menu.matches(':popover-open') || bounds.width < 150 || bounds.left < 0 ||
+        bounds.bottom > innerHeight + 1 || Math.abs(bounds.right - star.getBoundingClientRect().right) > 1)
+      throw new Error('Quick access is misplaced: ' + JSON.stringify(bounds));
+    if (list.getBoundingClientRect().top !== before.top)
+      throw new Error('Quick access displaced the file list');
+    return menu;
+  };
   const wait = async check => {
     for (let i = 0; i < 120; i++) {
       if (check()) return;
@@ -75,7 +92,9 @@ async function check(win, fixture) {
     await navigate(win, "/");
     await run(win, `
       if (!$('#up').disabled) throw new Error('Root directory still has an enabled parent button');
-      $('#file-explorer-tools .shortcut-open[data-path="."]').click();
+      const menu = openQuickAccess($('#files-panel'));
+      menu.querySelector('.shortcut-open[data-path="."]').click();
+      if (menu.matches(':popover-open')) throw new Error('Shortcut did not dismiss quick access');
       await wait(() => $('#remote-path').value === '/home/jay' && !$('#refresh').disabled);
       const crumbs = $('#file-explorer-tools .explorer-breadcrumbs');
       crumbs.focus();
@@ -92,11 +111,13 @@ async function check(win, fixture) {
     await run(win, `
       await wait(() => !$('#file-pin').disabled); $('#file-pin').click();
       await wait(() => $('#file-explorer-tools [data-bookmark-path="/home/jay/projects"]') && !$('#file-pin').disabled);
-      const row = $('#file-explorer-tools [data-bookmark-path="/home/jay/projects"]');
+      const menu = openQuickAccess($('#files-panel'));
+      const row = menu.querySelector('[data-bookmark-path="/home/jay/projects"]');
       row.querySelector('[data-action="edit"]').click();
       row.querySelector('input').value = '项目代码 <开发>';
       row.querySelector('form').requestSubmit();
       await wait(() => $('#file-explorer-tools .shortcut-open[title="/home/jay/projects"]')?.textContent.includes('项目代码 <开发>'));
+      menu.hidePopover();
     `);
     const id = await run(win, `return window.api.newWindow();`);
     other = BrowserWindow.getAllWindows().find(window => window.webContents.id === id);
@@ -107,7 +128,8 @@ async function check(win, fixture) {
       await wait(() => $('#remote-path').value === '/home/jay' && !$('#refresh').disabled);
       await wait(() => $('#file-explorer-tools .shortcut-open[title="/home/jay/projects"]')?.textContent.includes('项目代码 <开发>'));
       if (!$('#file-back').disabled) throw new Error('Independent connection inherited another tab history');
-      $('#file-explorer-tools [data-bookmark-path="/home/jay/projects"] [data-action="remove"]').click();
+      $('#mode-files').click();
+      openQuickAccess($('#files-panel')).querySelector('[data-bookmark-path="/home/jay/projects"] [data-action="remove"]').click();
       await wait(() => !$('#file-explorer-tools [data-bookmark-path="/home/jay/projects"]'));
     `);
     await run(win, `
@@ -129,6 +151,7 @@ async function check(win, fixture) {
     await run(win, `
       const workspace = $('.workspace-files');
       await wait(() => workspace.querySelector('input').value === '/home/jay');
+      openQuickAccess(workspace).hidePopover();
       workspace.querySelector('[data-action="back"]').click();
       await wait(() => workspace.querySelector('input').value === '/home/jay/projects' && !workspace.querySelector('[data-action="refresh"]').disabled);
       if ($('#remote-path').value !== '/home/jay/projects') throw new Error('Sidebar and file space diverged');
@@ -145,6 +168,7 @@ async function check(win, fixture) {
         await new Promise(resolve => setTimeout(resolve, 120));
         await run(win, `
           $('#sidebar-resize').dispatchEvent(new KeyboardEvent('keydown', {key:'Home', bubbles:true}));
+          const menu = openQuickAccess($('#files-panel'));
           const panel = $('#files-panel').getBoundingClientRect();
           for (const selector of ['.explorer-toolbar', '.explorer-address', '.explorer-shortcuts']) {
             const element = $('#file-explorer-tools').querySelector(selector);
@@ -152,6 +176,7 @@ async function check(win, fixture) {
             if (rect.right > panel.right + 1 || element.scrollWidth > element.clientWidth + 1) throw new Error('Narrow explorer overflow: ' + selector);
           }
           if ($('#file-list').getBoundingClientRect().height < 80) throw new Error('Quick access hid the file list');
+          menu.hidePopover();
         `);
       }
       fs.writeFileSync(path.resolve(".codex-cache/qa/file-explorer-150.png"), (await win.webContents.capturePage()).toPNG());
