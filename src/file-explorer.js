@@ -13,6 +13,7 @@ const drawings = {
   up: "m4 10 6-6 6 6M10 4v12",
   refresh: "M16 7a6.5 6.5 0 1 0 .5 5M16 3v4h-4",
   pin: "m7 2 7 2-2 4 2 4-5-1-3 3-1-5 3-2ZM6 14l-3 3",
+  quick: "m10 2 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8Z",
   edit: "m12 3 5 5M3 17l1-5L14 2l4 4L8 16Z",
   remove: "m5 5 10 10M15 5 5 15",
 };
@@ -61,16 +62,19 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
   go.setAttribute("aria-label", "打开目录");
   const edit = button("edit", "编辑路径（Ctrl+L）");
   input.hidden = go.hidden = true;
-  form.append(crumbs, input, go, edit);
-  const quick = element("details", "explorer-quick");
-  quick.open = true;
-  const summary = element("summary", "", "快速访问");
+  const quickButton = button("quick", "快速访问");
+  const quick = element("div", "explorer-quick");
+  quick.popover = "auto";
+  quick.setAttribute("role", "group");
+  quick.setAttribute("aria-label", "快速访问");
+  quickButton.popoverTargetElement = quick;
+  form.append(crumbs, input, go, edit, quickButton);
   const shortcuts = element("div", "explorer-shortcuts");
-  quick.append(summary, shortcuts);
+  quick.append(element("div", "explorer-quick-title", "快速访问"), shortcuts);
   const notice = element("div", "explorer-notice");
   notice.setAttribute("role", "status");
   notice.hidden = true;
-  mount.append(toolbar, form, quick, notice);
+  mount.append(notice, form, quick, toolbar);
   if (sidebar) {
     for (const [node, id] of [[form, "path-form"], [input, "remote-path"], [back, "file-back"],
       [forward, "file-forward"], [up, "up"], [refresh, "refresh"], [pin, "file-pin"]]) node.id = id;
@@ -87,7 +91,11 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
     input.hidden = go.hidden = !show;
     crumbs.hidden = edit.hidden = show;
     input.value = getTab()?.path || "";
-    if (show) { input.focus(); input.select(); }
+    if (show) {
+      quick.hidePopover();
+      input.focus();
+      input.select();
+    }
   }
   function visit(path, options) {
     if (ready()) void navigate(getTab(), path, options);
@@ -206,7 +214,10 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
       open.disabled = !enabled;
       if (path === tab?.path) open.setAttribute("aria-current", "location");
       open.append(fileIcon({ directory: true, name: label }), element("span", "", label));
-      open.onclick = () => visit(path);
+      open.onclick = () => {
+        quick.hidePopover();
+        visit(path);
+      };
       row.append(open);
       if (pinned) {
         row.dataset.bookmarkPath = path;
@@ -229,7 +240,7 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
       retry.onclick = () => { void reloadBookmarks(); };
       shortcuts.append(retry);
     }
-    if (hadFocus) scope.focus({ preventScroll: true });
+    if (hadFocus) quickButton.focus({ preventScroll: true });
   }
   function render() {
     const hadFocus = scope.contains(document.activeElement);
@@ -241,6 +252,7 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
       if (tab && !tab.local) void reloadBookmarks();
     }
     if (tab !== displayedTab || tab?.path !== displayedPath) {
+      quick.hidePopover();
       displayedTab = tab; displayedPath = tab?.path;
       editAddress(false);
       crumbs.replaceChildren();
@@ -261,7 +273,7 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
     back.disabled = !enabled || !(history?.index > 0);
     forward.disabled = !enabled || !history || history.index >= history.entries.length - 1;
     up.disabled = !enabled || !tab?.path?.startsWith("/") || tab.path === "/";
-    refresh.disabled = edit.disabled = !enabled;
+    refresh.disabled = edit.disabled = quickButton.disabled = !enabled;
     input.disabled = go.disabled = !enabled;
     for (const part of crumbs.querySelectorAll("button")) part.disabled = !enabled;
     const pinned = items.some(item => item.path === tab?.path);
