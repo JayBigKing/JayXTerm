@@ -2,6 +2,7 @@ use crate::{
     config::{self, Bookmark, PasswordLabel, Session, Settings, Store},
     connection::{self, Auth, Connection},
     files::{self, Operation, Outcome, TextFile},
+    icons::Icon,
     terminal::Terminal,
     theme::{self, BUTTON_HEIGHT, FIELD_HEIGHT},
 };
@@ -949,14 +950,17 @@ impl App {
                             ui.spacing_mut().button_padding.x = 18.75;
                             ui.menu_button("分屏", |ui| {
                                 if ui
-                                    .add_enabled(w.groups < 4, egui::Button::new("＋ 增加分屏"))
+                                    .add_enabled(w.groups < 4, Icon::Plus.text_button("增加分屏"))
                                     .clicked()
                                 {
                                     w.groups += 1;
                                     ui.close_menu();
                                 }
                                 if ui
-                                    .add_enabled(w.groups > 1, egui::Button::new("－ 合并末尾分屏"))
+                                    .add_enabled(
+                                        w.groups > 1,
+                                        Icon::Minus.text_button("合并末尾分屏"),
+                                    )
                                     .clicked()
                                 {
                                     w.groups -= 1;
@@ -1141,9 +1145,10 @@ impl App {
                             ui.add_space(12.0);
                             theme::primary(
                                 ui,
-                                "＋ 新建会话",
+                                "新建会话",
                                 palette,
                                 Vec2::new(ui.available_width(), BUTTON_HEIGHT),
+                                Some(Icon::Plus),
                             )
                         })
                         .inner;
@@ -1197,13 +1202,7 @@ impl App {
                                             egui::Stroke::new(1.0_f32, palette.line),
                                             egui::StrokeKind::Inside,
                                         );
-                                        ui.painter().text(
-                                            icon.center(),
-                                            egui::Align2::CENTER_CENTER,
-                                            ">_",
-                                            egui::FontId::monospace(12.0),
-                                            palette.muted,
-                                        );
+                                        Icon::Server.paint(ui, icon.center(), 18., palette.muted);
                                         let painter = ui.painter().with_clip_rect(rect);
                                         painter.text(
                                             rect.min + Vec2::new(47.0, 10.0),
@@ -1377,7 +1376,7 @@ impl App {
                             ui.add(egui::Label::new(message).truncate())
                                 .on_hover_text(&self.notice);
                         });
-                        if ui.button("×").clicked() {
+                        if ui.add(Icon::Close.button("关闭提示")).clicked() {
                             self.notice.clear();
                         }
                     }
@@ -1485,15 +1484,7 @@ impl App {
                         if close.hovered() {
                             ui.painter().rect_filled(close_rect, 4.0, palette.surface);
                         }
-                        let center = close_rect.center();
-                        ui.painter().line_segment(
-                            [center - Vec2::new(3.0, 3.0), center + Vec2::new(3.0, 3.0)],
-                            egui::Stroke::new(1.0_f32, palette.muted),
-                        );
-                        ui.painter().line_segment(
-                            [center + Vec2::new(-3.0, 3.0), center + Vec2::new(3.0, -3.0)],
-                            egui::Stroke::new(1.0_f32, palette.muted),
-                        );
+                        Icon::Close.paint(ui, close_rect.center(), 14., palette.muted);
                         response.dnd_set_drag_payload(TabDrag(*id));
                         if response.clicked() {
                             active = Some(*id);
@@ -1551,7 +1542,7 @@ impl App {
                 {
                     ui.horizontal(|ui| {
                         ui.label(&tab.status);
-                        if ui.button("↻ 重连").clicked() {
+                        if ui.add(Icon::Refresh.text_button("重连")).clicked() {
                             self.actions.push(Action::Reconnect(id));
                         }
                     });
@@ -1675,7 +1666,7 @@ impl App {
                     .truncate(),
                 );
                 let size = Vec2::new(width, BUTTON_HEIGHT);
-                add = theme::primary(ui, "＋ 添加服务器", palette, size).clicked();
+                add = theme::primary(ui, "添加服务器", palette, size, Some(Icon::Plus)).clicked();
                 local = ui
                     .add_sized(size, egui::Button::new("打开本地终端"))
                     .clicked();
@@ -1720,7 +1711,8 @@ impl App {
                     ui.set_height(button_height);
                     ui.spacing_mut().button_padding = Vec2::new(8.0, 6.0);
                     let size = Vec2::new(170.0, button_height);
-                    add = theme::primary(ui, "＋ 添加第一台服务器", palette, size).clicked();
+                    add = theme::primary(ui, "添加第一台服务器", palette, size, Some(Icon::Plus))
+                        .clicked();
                     let local_width = ui.available_width().min(124.0);
                     local = ui
                         .add_sized(
@@ -1785,7 +1777,8 @@ impl App {
         }
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(!busy && tab.connected, |ui| {
-                ui.menu_button("上传 ▾", |ui| {
+                ui.spacing_mut().button_padding.x = 22.;
+                let upload = ui.menu_button("上传", |ui| {
                     let sources = if ui.button("上传文件…").clicked() {
                         ui.close_menu();
                         rfd::FileDialog::new().pick_files()
@@ -1802,6 +1795,10 @@ impl App {
                         });
                     }
                 });
+                let rect = upload.response.rect;
+                let color = ui.visuals().text_color();
+                Icon::Upload.paint(ui, rect.left_center() + Vec2::new(12., 0.), 16., color);
+                Icon::ChevronDown.paint(ui, rect.right_center() - Vec2::new(11., 0.), 14., color);
             });
             if ui
                 .add_enabled(!busy, egui::Button::new("新建目录"))
@@ -1840,7 +1837,9 @@ impl App {
                     if edit_path {
                         response.request_focus();
                     }
-                    if ui.add_sized(control, egui::Button::new("↵")).clicked()
+                    if ui
+                        .add_sized(control, Icon::Enter.button("打开目录"))
+                        .clicked()
                         || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                     {
                         requested = Some(Operation::List(tab.path_input.clone()));
@@ -1868,15 +1867,13 @@ impl App {
                             });
                         });
                     if ui
-                        .add_sized(control, egui::Button::new("✎"))
-                        .on_hover_text("编辑路径 Ctrl+L")
+                        .add_sized(control, Icon::Edit.button("编辑路径 Ctrl+L"))
                         .clicked()
                     {
                         tab.path_editing = true;
                     }
                 }
-                ui.add_sized(control, egui::Button::new("★").selected(quick_open))
-                    .on_hover_text("快速访问")
+                ui.add_sized(control, Icon::Star.toggle("快速访问", quick_open))
             })
             .inner;
         if star.clicked() {
@@ -1917,8 +1914,10 @@ impl App {
         }
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!busy && tab.history_index > 0, egui::Button::new("←"))
-                .on_hover_text("后退 Alt+←")
+                .add_enabled(
+                    !busy && tab.history_index > 0,
+                    Icon::Back.button("后退 Alt+←"),
+                )
                 .clicked()
                 || (back && tab.history_index > 0)
             {
@@ -1929,9 +1928,8 @@ impl App {
             if ui
                 .add_enabled(
                     !busy && tab.history_index + 1 < tab.history.len(),
-                    egui::Button::new("→"),
+                    Icon::Forward.button("前进 Alt+→"),
                 )
-                .on_hover_text("前进 Alt+→")
                 .clicked()
                 || (forward && tab.history_index + 1 < tab.history.len())
             {
@@ -1939,10 +1937,10 @@ impl App {
                 tab.navigating = Some(index);
                 requested = Some(Operation::List(tab.history[index].clone()));
             }
-            if ui.button("↑").on_hover_text("上一级 Alt+↑").clicked() || up {
+            if ui.add(Icon::Up.button("上一级 Alt+↑")).clicked() || up {
                 requested = Some(Operation::List(files::parent(&tab.path)));
             }
-            if ui.button("刷新").on_hover_text("刷新 F5").clicked() || refresh {
+            if ui.add(Icon::Refresh.button("刷新 F5")).clicked() || refresh {
                 requested = Some(Operation::List(tab.path.clone()));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1971,63 +1969,18 @@ impl App {
             .id_salt(("files", id))
             .show(ui, |ui| {
                 for entry in entries {
-                    ui.horizontal(|ui| {
-                        let icon = if entry.symlink {
-                            "↗"
-                        } else if entry.directory {
-                            "▸"
-                        } else {
-                            "·"
-                        };
-                        let response = ui.add(
-                            egui::Label::new(format!("{icon} {}", entry.name))
-                                .sense(egui::Sense::click_and_drag()),
-                        );
-                        response.dnd_set_drag_payload(RemoteDrag {
-                            tab: id,
-                            path: entry.path.clone(),
-                            name: entry.name.clone(),
-                        });
-                        if response.double_clicked() {
-                            requested = Some(if entry.directory {
-                                Operation::List(entry.path.clone())
-                            } else {
-                                Operation::ReadText(entry.path.clone())
-                            });
-                        }
-                        response.context_menu(|ui| {
-                            if ui
-                                .button(if entry.directory {
-                                    "打开目录"
-                                } else {
-                                    "编辑文本"
-                                })
-                                .clicked()
-                            {
-                                requested = Some(if entry.directory {
-                                    Operation::List(entry.path.clone())
-                                } else {
-                                    Operation::ReadText(entry.path.clone())
-                                });
-                                ui.close_menu();
-                            }
-                            if ui.button("复制路径").clicked() {
-                                ui.ctx().copy_text(entry.path.clone());
-                                ui.close_menu();
-                            }
-                            if ui.button("重命名").clicked() {
-                                self.actions.push(Action::Rename(id, entry.path.clone()));
-                                ui.close_menu();
-                            }
-                            if ui.button("删除…").clicked() {
-                                self.actions.push(Action::Delete(id, entry.path.clone()));
-                                ui.close_menu();
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Lay out the controls first so a long name cannot push download out of view.
+                    let row_size = Vec2::new(ui.available_width(), ui.spacing().interact_size.y);
+                    ui.allocate_ui_with_layout(
+                        row_size,
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
                             if let Some(drag) = &self.drag {
-                                let response = ui
-                                    .add(egui::Label::new("↗").sense(egui::Sense::drag()))
+                                let (rect, response) = ui
+                                    .allocate_exact_size(Vec2::new(20., 22.), egui::Sense::drag());
+                                Icon::Grip.paint(ui, rect.center(), 16., ui.visuals().text_color());
+                                let response = response
+                                    .on_hover_cursor(egui::CursorIcon::Grab)
                                     .on_hover_text("按住并拖到桌面或资源管理器");
                                 if response.drag_started()
                                     && let Err(e) = drag.start(auth.clone(), entry.path.clone())
@@ -2036,13 +1989,12 @@ impl App {
                                 }
                             }
                             let download = ui
-                                .add(
-                                    egui::Button::new("↓")
-                                        .small()
-                                        .min_size(Vec2::new(23.0, 22.0)),
-                                )
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text("下载");
+                                .add(Icon::Download.button(if entry.directory {
+                                    "下载整个目录"
+                                } else {
+                                    "下载文件"
+                                }))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
                             if download.hovered() {
                                 ui.painter().rect_stroke(
                                     download.rect,
@@ -2071,8 +2023,69 @@ impl App {
                             if !entry.directory {
                                 ui.label(RichText::new(format!("{}", entry.size)).small().weak());
                             }
-                        });
-                    });
+                            let response = ui
+                                .with_layout(
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        let icon = if entry.symlink {
+                                            Icon::Link
+                                        } else if entry.directory {
+                                            Icon::Folder
+                                        } else {
+                                            Icon::File
+                                        };
+                                        icon.with_text(ui, &entry.name, |ui, text| {
+                                            ui.add(
+                                                egui::Label::new(text)
+                                                    .sense(egui::Sense::click_and_drag()),
+                                            )
+                                        })
+                                    },
+                                )
+                                .inner;
+                            response.dnd_set_drag_payload(RemoteDrag {
+                                tab: id,
+                                path: entry.path.clone(),
+                                name: entry.name.clone(),
+                            });
+                            if response.double_clicked() {
+                                requested = Some(if entry.directory {
+                                    Operation::List(entry.path.clone())
+                                } else {
+                                    Operation::ReadText(entry.path.clone())
+                                });
+                            }
+                            response.context_menu(|ui| {
+                                if ui
+                                    .button(if entry.directory {
+                                        "打开目录"
+                                    } else {
+                                        "编辑文本"
+                                    })
+                                    .clicked()
+                                {
+                                    requested = Some(if entry.directory {
+                                        Operation::List(entry.path.clone())
+                                    } else {
+                                        Operation::ReadText(entry.path.clone())
+                                    });
+                                    ui.close_menu();
+                                }
+                                if ui.button("复制路径").clicked() {
+                                    ui.ctx().copy_text(entry.path.clone());
+                                    ui.close_menu();
+                                }
+                                if ui.button("重命名").clicked() {
+                                    self.actions.push(Action::Rename(id, entry.path.clone()));
+                                    ui.close_menu();
+                                }
+                                if ui.button("删除…").clicked() {
+                                    self.actions.push(Action::Delete(id, entry.path.clone()));
+                                    ui.close_menu();
+                                }
+                            });
+                        },
+                    );
                 }
             });
         if ui.rect_contains_pointer(area) {
@@ -2569,7 +2582,8 @@ impl App {
                 };
                 let width = if form.connect_only { 53.0 } else { 92.5 };
                 connect =
-                    theme::primary(ui, action, palette, Vec2::new(width, BUTTON_HEIGHT)).clicked();
+                    theme::primary(ui, action, palette, Vec2::new(width, BUTTON_HEIGHT), None)
+                        .clicked();
                 if !form.connect_only {
                     save = ui
                         .add_sized([79.0, BUTTON_HEIGHT], egui::Button::new("保存会话"))
@@ -2933,7 +2947,7 @@ impl App {
             ui.add_space(22.0);
             egui::Frame::new().inner_margin(sides).show(ui, |ui| {
                 theme::dialog_actions(ui, |ui| {
-                    save = theme::primary(ui, "保存设置", palette, Vec2::new(79.0, BUTTON_HEIGHT)).clicked();
+                    save = theme::primary(ui, "保存设置", palette, Vec2::new(79.0, BUTTON_HEIGHT), None).clicked();
                     cancel = ui.add_sized([53.0, BUTTON_HEIGHT], egui::Button::new("取消")).clicked();
                 });
             });
@@ -3120,8 +3134,8 @@ impl App {
                 if search.changed() {
                     editor.search_index = 0;
                 }
-                let previous = ui.button("↑").clicked();
-                let next = ui.button("↓").clicked()
+                let previous = ui.add(Icon::Up.button("上一个匹配")).clicked();
+                let next = ui.add(Icon::Down.button("下一个匹配")).clicked()
                     || (search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 if !editor.search.is_empty() && (previous || next) {
                     let positions: Vec<_> = editor
@@ -3491,16 +3505,14 @@ fn quick_access_menu(
                         edit = response.secondary_clicked();
                     }
                     if ui
-                        .add_sized(control, egui::Button::new("✎"))
-                        .on_hover_text("修改收藏名称")
+                        .add_sized(control, Icon::Edit.button("修改收藏名称"))
                         .clicked()
                         || edit
                     {
                         ui.memory_mut(|m| m.request_focus(name_id));
                     }
                     if ui
-                        .add_sized(control, egui::Button::new("×"))
-                        .on_hover_text("取消固定")
+                        .add_sized(control, Icon::Close.button("取消固定"))
                         .clicked()
                     {
                         remove = Some(index);

@@ -1,3 +1,4 @@
+use crate::icons::Icon;
 use eframe::egui::{self, Color32, FontId, Stroke, Vec2};
 
 #[derive(Clone, Copy)]
@@ -170,19 +171,31 @@ pub fn dialog_actions(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
     );
 }
 
-pub fn primary(ui: &mut egui::Ui, text: &str, p: Palette, size: Vec2) -> egui::Response {
-    ui.add_sized(
-        size,
-        egui::Button::new(
-            egui::RichText::new(text)
-                .size(13.0)
-                .color(p.on_accent)
-                .strong(),
-        )
-        .truncate()
-        .fill(p.accent)
-        .stroke(Stroke::NONE),
-    )
+pub fn primary(
+    ui: &mut egui::Ui,
+    text: &str,
+    p: Palette,
+    size: Vec2,
+    icon: Option<Icon>,
+) -> egui::Response {
+    let label = egui::RichText::new(text)
+        .size(13.0)
+        .color(p.on_accent)
+        .strong();
+    ui.add_sized(size, |ui: &mut egui::Ui| {
+        let add = |ui: &mut egui::Ui, label: egui::WidgetText| {
+            ui.add(
+                egui::Button::new(label)
+                    .truncate()
+                    .fill(p.accent)
+                    .stroke(Stroke::NONE),
+            )
+        };
+        match icon {
+            Some(icon) => icon.with_text(ui, label, add),
+            None => add(ui, label.into()),
+        }
+    })
 }
 
 pub fn frame(fill: Color32, margin: egui::Margin) -> egui::Frame {

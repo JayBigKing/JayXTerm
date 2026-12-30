@@ -6,6 +6,7 @@ mod drag;
 mod echo;
 mod files;
 mod fonts;
+mod icons;
 mod keys;
 mod terminal;
 mod theme;

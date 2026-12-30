@@ -6,7 +6,8 @@ import { terminalDefaults, terminalFont } from "./terminal-settings.mjs";
 import { prepareTerminalFont } from "./terminal-fonts.js";
 import { installKeywordHighlights } from "./terminal-keywords.mjs";
 import { installTerminalSearch } from "./terminal-search.js";
-import { fileIcon, trashIcon } from "./file-icons.js";
+import { icon } from "./icons.js";
+import { fileIcon } from "./file-icons.js";
 import { createNavigation, commitNavigation } from "./file-navigation.mjs";
 import { createFileExplorer, installSidebarResize } from "./file-explorer.js";
 import { installQuickPasswords } from "./quick-passwords.js";
@@ -15,6 +16,11 @@ import { installTerminalEcho } from "./terminal-echo.mjs";
 import { defaultShortcuts, formatShortcut, shortcutFromEvent } from "./shortcuts.mjs";
 import "./style.css";
 import "./file-explorer.css";
+
+for (const placeholder of document.querySelectorAll("span[data-icon]")) {
+  placeholder.replaceWith(icon(placeholder.dataset.icon));
+}
+
 const $ = (s) => document.querySelector(s);
 const api = window.api;
 let sessions = [],
@@ -253,9 +259,7 @@ groupPicker.onchange = () => {
 };
 function renderSessions() {
   if ($("#editor").open) updateGroupPicker();
-  $("#welcome-new").textContent = sessions.length
-    ? "＋ 新建会话"
-    : "＋ 添加第一台服务器";
+  $("#welcome-new span").textContent = sessions.length ? "新建会话" : "添加第一台服务器";
   const list = $("#sessions");
   list.replaceChildren();
   const q = $("#search").value.toLowerCase();
@@ -279,7 +283,9 @@ function renderSessions() {
       const row = el("div", "session");
       row.tabIndex = 0;
       row.title = "双击连接";
-      row.append(el("span", "server-icon", "▤"));
+      const server = el("span", "server-icon");
+      server.append(icon("server"));
+      row.append(server);
       const info = el("div", "session-info");
       info.append(
         el("strong", "", s.name),
@@ -287,11 +293,11 @@ function renderSessions() {
       );
       row.append(info);
       const tools = el("div", "session-tools");
-      for (const [label, title, handler] of [
-        ["↗", "连接", () => connect(s)],
-        ["✎", "编辑", () => edit(s)],
+      for (const [name, title, handler] of [
+        ["connect", "连接", () => connect(s)],
+        ["edit", "编辑", () => edit(s)],
         [
-          "×",
+          "trash",
           "删除",
           () => {
             pendingDelete = s.id;
@@ -299,8 +305,10 @@ function renderSessions() {
           },
         ],
       ]) {
-        const b = el("button", "", label);
+        const b = el("button");
+        b.append(icon(name));
         b.title = title;
+        b.setAttribute("aria-label", title + " " + s.name);
         b.onclick = (e) => {
           e.stopPropagation();
           handler();
@@ -719,8 +727,8 @@ $("#local-terminal-menu").onclick = async () => {
       choice.type = "button";
       choice.dataset.shell = id;
       choice.dataset.name = name;
-      const check = el("span", "", "✓");
-      check.setAttribute("aria-hidden", "true");
+      const check = el("span");
+      check.append(icon("check"));
       choice.append(check);
       choice.onclick = () => saveDefaultShell(id);
       return choice;
@@ -929,7 +937,8 @@ function addGroup() {
   const root = el("section", "terminal-group");
   const heading = el("header", "terminal-group-heading");
   const nav = el("nav", "tabs");
-  const menuButton = el("button", "group-menu-button", "⋯");
+  const menuButton = el("button", "group-menu-button");
+  menuButton.append(icon("more"));
   const menu = el("div", "action-popover group-menu");
   menu.id = "split-menu-" + ++groupMenuId;
   menu.setAttribute("popover", "");
@@ -1057,8 +1066,10 @@ function createTabElement(tab) {
   const select = el("button", "tab-select");
   const dot = el("span", "dot");
   const label = el("span", "tab-name", tab.session.name);
-  const reconnect = el("button", "tab-reconnect", "↻");
-  const close = el("button", "close", "×");
+  const reconnect = el("button", "tab-reconnect");
+  reconnect.append(icon("refresh"));
+  const close = el("button", "close");
+  close.append(icon("close"));
   select.type = reconnect.type = close.type = "button";
   dot.setAttribute("aria-hidden", "true");
   select.append(dot, label);
@@ -1176,9 +1187,6 @@ function activate(id, focus = true) {
   $("#welcome").classList.toggle("hidden", tabs.size > 0 || fileWorkspaceOpen);
   $("#connected").classList.toggle("hidden", !tabs.size && !fileWorkspaceOpen);
   $("#workspace-title").textContent = t ? t.session.name : "概览";
-  $("#welcome-new").textContent = sessions.length
-    ? "＋ 新建会话"
-    : "＋ 添加第一台服务器";
   renderTabs();
   terminalSearch.activate();
   quickPasswords.activate();
@@ -1368,8 +1376,8 @@ function renderFiles(t, list) {
     }
     const gesture = fileOpen === "single" && !f.symlink ? "单击" : "双击";
     row.title = f.directory
-      ? gesture + "进入目录；右侧 ↓ 下载整个目录"
-      : f.symlink ? "双击下载文件" : gesture + "编辑；右侧 ↓ 下载文件";
+      ? gesture + "进入目录；点击右侧带底线的箭头下载整个目录"
+      : f.symlink ? "双击下载文件" : gesture + "编辑；点击右侧带底线的箭头下载文件";
     if (localDragAvailable && !f.symlink)
       row.title += localDragAvailable === "finder"
         ? "；拖动可复制到 Finder 或其他 SSH 面板"
@@ -1380,15 +1388,18 @@ function renderFiles(t, list) {
       el("span", "filename", f.name),
       el("small", "", f.directory ? "目录" : size(f.size)),
     );
-    const download = el("button", "download-one", "↓");
+    const download = el("button", "download-one");
+    download.type = "button";
+    download.append(icon("download"));
     download.title = f.directory ? "下载整个目录" : "下载文件";
+    download.setAttribute("aria-label", "下载 " + f.name);
     download.onclick = (e) => {
       e.stopPropagation();
       transfer(t, "download", remoteJoin(t.path, f.name), f.directory);
     };
     row.append(download);
     const remove = el("button", "delete-one");
-    remove.append(trashIcon());
+    remove.append(icon("trash"));
     remove.type = "button";
     remove.title = f.directory ? "删除远端目录及其内容" : "删除远端文件";
     remove.setAttribute("aria-label", "删除 " + f.name);
@@ -1399,7 +1410,8 @@ function renderFiles(t, list) {
     };
     row.append(remove);
     if (localDragAvailable === true && !f.symlink) {
-      const grip = el("button", "local-drag", "↗");
+      const grip = el("button", "local-drag");
+      grip.append(icon("grip"));
       grip.type = "button";
       grip.tabIndex = -1;
       grip.title = "拖到 Windows 桌面或文件夹";
@@ -1829,6 +1841,7 @@ function toggleFileWorkspace(focus = true) {
   fileWorkspaceVersion++;
   $("#terminal-area").classList.toggle("show-file-space", fileWorkspaceOpen);
   const button = $("#file-workspace-toggle");
+  button.querySelector("svg").replaceWith(icon(fileWorkspaceOpen ? "shell" : "folder"));
   button.querySelector("span").textContent = fileWorkspaceOpen ? "返回终端" : "文件空间";
   button.setAttribute("aria-pressed", String(fileWorkspaceOpen));
   highlightDropTarget(null);

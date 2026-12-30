@@ -1,4 +1,4 @@
-use crate::{config::Settings, connection::Command};
+use crate::{config::Settings, connection::Command, icons::Icon};
 use alacritty_terminal::{
     Term,
     event::{Event, EventListener},
@@ -350,10 +350,10 @@ impl Terminal {
                         self.matches.clear();
                         self.search(false, false);
                     }
-                    if ui.button("↑").clicked() {
+                    if ui.add(Icon::Up.button("上一个匹配")).clicked() {
                         self.search(true, true);
                     }
-                    if ui.button("↓").clicked()
+                    if ui.add(Icon::Down.button("下一个匹配")).clicked()
                         || (field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
                     {
                         self.search(true, ui.input(|i| i.modifiers.shift));
@@ -367,7 +367,7 @@ impl Terminal {
                         },
                         self.matches.len()
                     ));
-                    if ui.button("×").clicked() {
+                    if ui.add(Icon::Close.button("关闭搜索")).clicked() {
                         self.search_open = false;
                         self.matches.clear();
                         self.focus_requested = true;

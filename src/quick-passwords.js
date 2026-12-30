@@ -1,5 +1,5 @@
 import { terminalPasswordPrompt } from "./terminal-password-prompt.mjs";
-import { trashIcon } from "./file-icons.js";
+import { icon } from "./icons.js";
 
 const element = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -86,7 +86,7 @@ export function installQuickPasswords({ api, getActiveTab, showTerminal, toast }
       edit.disabled = !metadata.available;
       edit.onclick = () => openEditor(item);
       const remove = element("button", "vault-remove");
-      remove.append(trashIcon());
+      remove.append(icon("trash"));
       remove.title = "删除快捷密码 " + item.description;
       remove.setAttribute("aria-label", "删除快捷密码 " + item.description);
       remove.onclick = async () => {

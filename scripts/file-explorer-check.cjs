@@ -151,6 +151,13 @@ async function check(win, fixture) {
     await run(win, `
       const workspace = $('.workspace-files');
       await wait(() => workspace.querySelector('input').value === '/home/jay');
+      // Transfer icons need a visible baseline below the arrow, unlike search navigation.
+      for (const selector of ['#upload', '#file-list .download-one', '.workspace-files .download-one']) {
+        const path = $(selector).querySelector('svg path');
+        const hasBaseline = path && [16, 17, 18].some(y =>
+          [5, 10, 15].every(x => path.isPointInStroke(new DOMPoint(x, y))));
+        if (!hasBaseline || !path.checkVisibility()) throw new Error('Missing transfer icon baseline: ' + selector);
+      }
       openQuickAccess(workspace).hidePopover();
       workspace.querySelector('[data-action="back"]').click();
       await wait(() => workspace.querySelector('input').value === '/home/jay/projects' && !workspace.querySelector('[data-action="refresh"]').disabled);
