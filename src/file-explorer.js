@@ -1,4 +1,5 @@
 import { parentDirectory, pathSegments } from "./file-navigation.mjs";
+import { icon } from "./icons.js";
 import { fileIcon } from "./file-icons.js";
 
 const element = (tag, className, text) => {
@@ -7,28 +8,14 @@ const element = (tag, className, text) => {
   if (text) node.textContent = text;
   return node;
 };
-const drawings = {
-  back: "m11 4-6 6 6 6M5 10h11",
-  forward: "m9 4 6 6-6 6M4 10h11",
-  up: "m4 10 6-6 6 6M10 4v12",
-  refresh: "M16 7a6.5 6.5 0 1 0 .5 5M16 3v4h-4",
-  pin: "m7 2 7 2-2 4 2 4-5-1-3 3-1-5 3-2ZM6 14l-3 3",
-  quick: "m10 2 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8Z",
-  edit: "m12 3 5 5M3 17l1-5L14 2l4 4L8 16Z",
-  remove: "m5 5 10 10M15 5 5 15",
-};
+
 function button(action, title, label) {
   const node = element("button", "explorer-button");
   node.type = "button";
   node.dataset.action = action;
   node.title = title;
   node.setAttribute("aria-label", title);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  for (const [key, value] of Object.entries({ viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(key, value);
-  const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", drawings[action]);
-  svg.append(path);
-  node.append(svg);
+  node.append(icon(action === "remove" ? "close" : action));
   if (label) node.append(element("span", "", label));
   return node;
 }
@@ -57,7 +44,8 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
   input.autocomplete = "off";
   input.spellcheck = false;
   input.value = ".";
-  const go = element("button", "explorer-go", "↵");
+  const go = element("button", "explorer-go");
+  go.append(icon("enter"));
   go.title = "打开目录";
   go.setAttribute("aria-label", "打开目录");
   const edit = button("edit", "编辑路径（Ctrl+L）");
@@ -257,7 +245,7 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
       editAddress(false);
       crumbs.replaceChildren();
       for (const segment of pathSegments(tab?.path)) {
-        if (crumbs.childNodes.length) crumbs.append(element("span", "breadcrumb-separator", "›"));
+        if (crumbs.childNodes.length) crumbs.append(icon("chevronRight"));
         const part = element("button", "breadcrumb", segment.label);
         part.type = "button";
         part.title = segment.path;

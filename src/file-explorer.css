@@ -34,10 +34,10 @@
 .explorer-breadcrumbs:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .explorer-breadcrumbs > span:only-child { padding: 0 5px; color: var(--page-muted); white-space: nowrap; }
 .explorer-address .breadcrumb { background: transparent; border: 0; border-radius: 3px; padding: 4px 5px; flex: none; white-space: nowrap; font-size: 11px; }
-.breadcrumb-separator { color: var(--page-muted); }
+.explorer-breadcrumbs .icon { width: 12px; height: 12px; color: var(--page-muted); }
 .explorer-address .explorer-path-input { padding: 4px 6px; border: 0; background: transparent; border-radius: 4px; font-size: 12px; }
 .explorer-address .explorer-go { border: 0; padding: 3px 8px; background: transparent; }
-.explorer-address [data-action="quick"] svg { fill: currentColor; }
+.explorer-address:has(+ .explorer-quick:popover-open) [data-action="quick"] svg { fill: currentColor; }
 .explorer-address:has(+ .explorer-quick:popover-open) [data-action="quick"] { color: var(--accent); background: var(--accent-fill); }
 .explorer-quick {
   position: fixed;

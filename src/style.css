@@ -28,6 +28,26 @@
 body {
   margin: 0;
 }
+.icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: middle;
+  pointer-events: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon[data-icon="grip"], .icon[data-icon="more"] { stroke-width: 3; }
+.icon[data-icon="chevronDown"] { width: 13px; height: 13px; }
+.side-modes button, .file-actions > button, .new-session, #welcome-new, #vault-add, #help-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
 button,
 input {
   font: inherit;
@@ -171,8 +191,8 @@ button.primary:hover {
   border: 1px solid var(--page-line);
   border-radius: 5px;
   color: var(--page-muted);
-  font-size: 17px;
 }
+.server-icon .icon { width: 18px; height: 18px; }
 .session-info {
   min-width: 0;
   flex: 1;
@@ -204,8 +224,9 @@ button.primary:hover {
   background: none;
   padding: 5px 3px;
   color: var(--page-muted);
-  font-size: 11px;
 }
+.session-tools .icon, .tab .close .icon { width: 14px; height: 14px; }
+.session-tools button:hover [data-icon="trash"] { color: var(--danger); }
 .session-tools button:hover {
   color: var(--page-ink);
 }
@@ -307,7 +328,6 @@ main {
 .tab .tab-reconnect {
   flex-shrink: 0;
   padding: 4px 6px;
-  font-size: 16px;
 }
 .tab-reconnect[hidden] {
   display: none;
@@ -475,7 +495,7 @@ h1 {
   height: 17px;
   flex: 0 0 17px;
 }
-.file-icon svg { width: 100%; height: 100%; }
+.file-icon svg { width: 100%; height: 100%; stroke-width: 1.5; }
 .file-row .file-icon[data-file-kind="folder"], .file-row .file-icon[data-file-kind="archive"] { color: var(--warning); }
 .file-row .file-icon[data-file-kind="code"], .file-row .file-icon[data-file-kind="config"], .file-row .file-icon[data-file-kind="database"] { color: var(--accent); }
 .file-row .file-icon[data-file-kind="shell"], .file-row .file-icon[data-file-kind="image"], .file-row .file-icon[data-file-kind="media"] { color: var(--success); }
@@ -594,15 +614,7 @@ label > input {
   border-left: 1px solid var(--line);
   border-radius: 0 5px 5px 0;
   pointer-events: none;
-}
-.session-group-chevron svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  color: var(--muted);
 }
 .session-group-control select:disabled + .session-group-chevron svg { opacity: 0.5; }
 .check {
@@ -696,6 +708,7 @@ label > input {
 .file-actions button {
   padding: 6px 8px;
 }
+.file-actions > button { gap: 3px; white-space: nowrap; }
 .file-row.selected {
   background: var(--accent-fill);
   outline: 1px solid transparent;
@@ -717,9 +730,6 @@ button:disabled {
   color: var(--page-muted);
   border: 0;
   background: none;
-  padding: 1px 5px;
-}
-.file-row .download-one, .file-row .delete-one {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -849,16 +859,6 @@ dialog pre {
   color: var(--accent);
   background: var(--accent-fill);
 }
-.window-tools svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-.window-tools svg circle { fill: var(--surface); }
 .window-menu-label { padding: 5px 8px; color: var(--muted); font-size: 11px; }
 .workbench-menu {
   --workbench-menu-width: 208px;
@@ -1027,7 +1027,6 @@ dialog pre {
   background: transparent;
   color: var(--muted);
   padding: 3px 10px;
-  font-size: 17px;
 }
 .group-menu-button:hover {
   background: var(--hover);
@@ -1186,7 +1185,7 @@ dialog pre {
 .statusbar > span:last-child { display: flex; align-items: center; }
 .statusbar #terminal-search-toggle:not([hidden]) { display: inline-flex; align-items: center; gap: 4px; }
 .statusbar button[aria-expanded="true"] { color: var(--ink); background: var(--hover); }
-.statusbar svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.statusbar svg { width: 13px; height: 13px; }
 .app-content main { position: relative; }
 .terminal-search { position: absolute; z-index: 10; bottom: 8px; right: 14px; display: flex; align-items: center; gap: 5px; padding: 7px; max-width: calc(100% - 28px); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 18px #0003; }
 .terminal-search[hidden] { display: none; }

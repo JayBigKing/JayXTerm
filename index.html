@@ -15,15 +15,15 @@
         <div class="brand"><span class="logo" aria-hidden="true">J›</span><strong>JayXTerm</strong></div>
         <strong id="workspace-title">概览</strong>
         <div class="window-tools" aria-label="工作台操作">
-          <button id="window-tools-menu" type="button" popovertarget="window-tools-options">工作台 <span aria-hidden="true">▾</span></button>
+          <button id="window-tools-menu" type="button" popovertarget="window-tools-options">工作台<span data-icon="chevronDown"></span></button>
           <div id="window-tools-options" class="action-popover workbench-menu" popover aria-label="工作台">
             <div id="workbench-main" class="workbench-page">
               <div class="workbench-local">
                 <button id="local-terminal-open" type="button" title="打开默认本地 Shell">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>本地终端
+                  <span data-icon="shell"></span>本地终端
                 </button>
                 <button id="local-terminal-menu" type="button" aria-label="选择 Shell" aria-controls="workbench-shells" title="选择 Shell">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                  <span data-icon="chevronRight"></span>
                 </button>
               </div>
               <span id="window-label" class="window-menu-label workbench-menu-divider"></span>
@@ -37,47 +37,47 @@
             </div>
             <div id="workbench-shells" class="workbench-page" hidden>
               <button id="local-terminal-back" class="workbench-back" aria-label="返回工作台" type="button">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>选择 Shell
+                <span data-icon="chevronLeft"></span>选择 Shell
               </button>
               <div id="local-terminal-profiles" class="workbench-shell-list"></div>
               <div class="workbench-menu-divider">
                 <button id="local-terminal-defaults" class="workbench-defaults" type="button" aria-controls="workbench-shell-defaults" disabled>
                   默认 Shell <span id="local-terminal-default-label">自动</span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                  <span data-icon="chevronRight"></span>
                 </button>
               </div>
             </div>
             <div id="workbench-shell-defaults" class="workbench-page" hidden>
               <button id="local-terminal-default-back" class="workbench-back" aria-label="返回选择 Shell" type="button">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>默认 Shell
+                <span data-icon="chevronLeft"></span>默认 Shell
               </button>
               <div id="local-terminal-default-choices" class="workbench-shell-list"></div>
             </div>
           </div>
           <button id="split-add" type="button" disabled title="增加一个分屏">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>分屏
+            <span data-icon="split"></span>分屏
           </button>
           <button id="file-workspace-toggle" type="button" aria-pressed="false" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/></svg><span>文件空间</span>
+            <span data-icon="folder"></span><span>文件空间</span>
           </button>
           <button id="settings-open" type="button">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>设置
+            <span data-icon="settings"></span>设置
           </button>
         </div>
       </header>
       <div class="app-content">
         <aside class="sidebar">
           <nav class="side-modes">
-            <button id="mode-sessions" class="active">▤ 会话</button
-            ><button id="mode-files">▱ 远程文件</button>
+            <button id="mode-sessions" class="active"><span data-icon="server"></span>会话</button>
+            <button id="mode-files"><span data-icon="folder"></span>远程文件</button>
           </nav>
           <div id="session-panel">
             <div class="side-title">会话列表</div>
             <div class="search">
-              <span>⌕</span
-              ><input id="search" placeholder="搜索名称、主机、分组" />
+              <span data-icon="search"></span>
+              <input id="search" placeholder="搜索名称、主机、分组" />
             </div>
-            <button class="primary new-session" id="new">＋ 新建会话</button>
+            <button class="primary new-session" id="new"><span data-icon="plus"></span>新建会话</button>
             <div id="sessions" class="sessions"></div>
           </div>
           <aside class="files hidden" id="files-panel">
@@ -85,7 +85,7 @@
               <strong>远程文件</strong><span id="focused-sftp">SFTP</span>
             </div>
             <div class="file-actions">
-              <button id="upload" popovertarget="upload-options">↑ 上传 ▾</button>
+              <button id="upload" popovertarget="upload-options"><span data-icon="upload"></span>上传<span data-icon="chevronDown"></span></button>
               <div
                 id="upload-options"
                 popover
@@ -96,7 +96,7 @@
                 <button id="upload-directory">选择文件夹…</button>
               </div>
               <button id="sync-cwd" title="将远程文件面板切换到 SSH 当前目录">
-                ⇄ SSH 当前目录
+                <span data-icon="sync"></span>SSH 当前目录
               </button>
             </div>
             <div id="file-explorer-tools"></div>
@@ -112,9 +112,9 @@
             <input id="terminal-search-input" type="search" placeholder="搜索当前终端及历史输出" aria-label="终端搜索内容" autocomplete="off" maxlength="1000" />
             <button id="terminal-search-case" type="button" aria-label="区分大小写" title="区分大小写" aria-pressed="false">Aa</button>
             <output id="terminal-search-count" aria-live="polite">0 / 0</output>
-            <button id="terminal-search-previous" type="button" aria-label="上一个匹配" title="上一个（Shift+Enter）">↑</button>
-            <button id="terminal-search-next" type="button" aria-label="下一个匹配" title="下一个（Enter）">↓</button>
-            <button id="terminal-search-close" type="button" aria-label="关闭终端搜索" title="关闭（Esc）">×</button>
+            <button id="terminal-search-previous" type="button" aria-label="上一个匹配" title="上一个（Shift+Enter）"><span data-icon="up"></span></button>
+            <button id="terminal-search-next" type="button" aria-label="下一个匹配" title="下一个（Enter）"><span data-icon="down"></span></button>
+            <button id="terminal-search-close" type="button" aria-label="关闭终端搜索" title="关闭（Esc）"><span data-icon="close"></span></button>
           </form>
           <div id="welcome" class="welcome">
             <div class="welcome-inner">
@@ -122,7 +122,7 @@
               <h1>连接，开始工作。</h1>
               <p>终端与文件并肩，专注每一次远程操作。</p>
               <button class="primary" id="welcome-new">
-                ＋ 添加第一台服务器
+                <span data-icon="plus"></span><span>添加第一台服务器</span>
               </button>
             </div>
           </div>
@@ -135,13 +135,13 @@
           <span id="status">就绪</span
           ><span
             ><button id="terminal-passwords" type="button" aria-expanded="false" aria-controls="quick-password-picker" title="选择快捷密码填入当前终端并提交" hidden disabled>密码本</button>
-            <button id="terminal-search-toggle" type="button" aria-expanded="false" aria-controls="terminal-search" hidden disabled><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>搜索</button>
+            <button id="terminal-search-toggle" type="button" aria-expanded="false" aria-controls="terminal-search" hidden disabled><span data-icon="search"></span>搜索</button>
             <select id="terminal-encoding" aria-label="当前终端编码" disabled>
               <option value="utf-8">UTF-8</option>
               <option value="gbk">GBK / CP936</option>
               <option value="gb2312">GB2312</option></select
             ><i>·</i> xterm-256color
-            <button id="help-menu" popovertarget="help-options">帮助 ▾</button>
+            <button id="help-menu" popovertarget="help-options">帮助<span data-icon="chevronDown"></span></button>
             <span
               id="help-options"
               popover
@@ -196,8 +196,8 @@
             <section id="settings-terminal" role="tabpanel" aria-labelledby="settings-tab-terminal" hidden>
               <h3>终端</h3>
               <div class="settings-font-fields">
-                <div><label for="settings-font-family-picker">西文字体</label><input id="settings-font-family" name="fontFamily" type="hidden" /><button id="settings-font-family-picker" class="font-choice" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="font-picker"><span>Cascadia Mono</span><span aria-hidden="true">▾</span></button></div>
-                <div><label for="settings-cjk-font-family-picker">中文字体</label><input id="settings-cjk-font-family" name="cjkFontFamily" type="hidden" /><button id="settings-cjk-font-family-picker" class="font-choice" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="font-picker"><span>系统默认</span><span aria-hidden="true">▾</span></button></div>
+                <div><label for="settings-font-family-picker">西文字体</label><input id="settings-font-family" name="fontFamily" type="hidden" /><button id="settings-font-family-picker" class="font-choice" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="font-picker"><span>Cascadia Mono</span><span data-icon="chevronDown"></span></button></div>
+                <div><label for="settings-cjk-font-family-picker">中文字体</label><input id="settings-cjk-font-family" name="cjkFontFamily" type="hidden" /><button id="settings-cjk-font-family-picker" class="font-choice" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="font-picker"><span>系统默认</span><span data-icon="chevronDown"></span></button></div>
               </div>
               <p class="form-note">搜索并选择本机字体。西文建议使用等宽字体；中文可单独选择，两者共用字号。缺少字体或字形时自动回退。</p>
               <div class="settings-font-size-row"><label for="settings-font-size">字号（px）<input id="settings-font-size" name="fontSize" type="number" min="8" max="48" step="1" required /></label><button id="settings-default-font" type="button">恢复默认字体</button></div>
@@ -237,7 +237,7 @@ ABC xyz 0123456789 │ 中文字体预览，。！？</pre>
               <label class="check"><input name="quickPasswordsEnabled" type="checkbox" />启用快捷密码本和密码提示</label>
               <p class="form-note">保存设置后生效。关闭会隐藏密码本和候选，已加密的记录会保留。</p>
               <div id="vault-controls" hidden>
-                <div class="vault-heading"><strong>快捷密码本</strong><button id="vault-add" type="button">＋ 新增密码</button></div>
+                <div class="vault-heading"><strong>快捷密码本</strong><button id="vault-add" type="button"><span data-icon="plus"></span>新增密码</button></div>
                 <p class="form-note">为密码添加描述，例如「虚拟机1」。使用此电脑的系统安全存储加密，密码修改即时保存。</p>
                 <div id="vault-list" class="vault-list" aria-label="已保存的快捷密码"></div>
                 <p id="vault-note" class="form-note" role="status"></p>
@@ -255,7 +255,7 @@ ABC xyz 0123456789 │ 中文字体预览，。！？</pre>
         </footer>
       </form>
       <div id="font-picker" popover="auto" role="dialog" aria-labelledby="font-picker-title">
-        <div class="font-picker-heading"><strong id="font-picker-title">选择字体</strong><button id="font-picker-close" type="button" aria-label="关闭字体列表">×</button></div>
+        <div class="font-picker-heading"><strong id="font-picker-title">选择字体</strong><button id="font-picker-close" type="button" aria-label="关闭字体列表"><span data-icon="close"></span></button></div>
         <input id="font-picker-search" type="search" role="combobox" aria-label="搜索本机字体" aria-autocomplete="list" aria-expanded="true" aria-controls="font-picker-list" placeholder="搜索字体名称…" autocomplete="off" />
         <div id="font-picker-list" role="listbox" aria-label="本机字体"><div id="font-picker-space" role="presentation"></div></div>
         <div class="font-picker-footer"><span id="font-picker-status" role="status"></span><button id="font-picker-refresh" type="button">重新读取</button></div>
@@ -273,7 +273,7 @@ ABC xyz 0123456789 │ 中文字体预览，。！？</pre>
       </form>
     </dialog>
     <div id="quick-password-picker" class="password-picker" popover="manual" role="dialog" aria-label="选择快捷密码">
-      <div class="password-picker-heading"><strong>选择快捷密码</strong><button id="quick-password-picker-close" type="button" aria-label="关闭密码列表">×</button></div>
+      <div class="password-picker-heading"><strong>选择快捷密码</strong><button id="quick-password-picker-close" type="button" aria-label="关闭密码列表"><span data-icon="close"></span></button></div>
       <p id="quick-password-target" class="form-note"></p>
       <input id="quick-password-filter" placeholder="筛选密码描述" aria-label="筛选密码描述" autocomplete="off" />
       <div id="quick-password-options" role="listbox" aria-label="密码描述"></div>
@@ -323,7 +323,7 @@ ABC xyz 0123456789 │ 中文字体预览，。！？</pre>
               <select id="session-group-picker" aria-label="选择已有分组" title="选择已有分组" disabled>
                 <option value="" disabled hidden selected></option>
               </select>
-              <span class="session-group-chevron" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></span>
+              <span class="session-group-chevron" aria-hidden="true"><span data-icon="chevronDown"></span></span>
             </div>
           </div>
         </div>
