@@ -2035,7 +2035,23 @@ impl App {
                                     self.notice = format!("{e:#}");
                                 }
                             }
-                            if ui.small_button("↓").on_hover_text("下载").clicked() {
+                            let download = ui
+                                .add(
+                                    egui::Button::new("↓")
+                                        .small()
+                                        .min_size(Vec2::new(23.0, 22.0)),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("下载");
+                            if download.hovered() {
+                                ui.painter().rect_stroke(
+                                    download.rect,
+                                    ui.visuals().widgets.hovered.corner_radius,
+                                    ui.visuals().selection.stroke,
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                            if download.clicked() {
                                 let path = if entry.directory {
                                     rfd::FileDialog::new()
                                         .pick_folder()
