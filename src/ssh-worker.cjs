@@ -303,6 +303,8 @@ process.on("message", async (m) => {
                     }),
                   ),
             );
+          else if (m.action === "mkdir") s.mkdir(m.path, done);
+          else if (m.action === "rename") s.rename(m.path, m.target, done);
           else if (m.action === "stat")
             s.lstat(m.path, (e, attrs) =>
               e && e.code === 2

@@ -33,7 +33,10 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
   const up = button("up", "上一级（Alt+↑）");
   const refresh = button("refresh", "刷新（F5）");
   const pin = button("pin", "固定当前目录到快速访问", "固定");
-  toolbar.append(back, forward, up, refresh, pin);
+  toolbar.append(back, forward, up);
+  const home = button("home", "主目录");
+  if (sidebar) toolbar.append(home);
+  toolbar.append(refresh, pin);
   const form = element("form", "pathbar explorer-address");
   const crumbs = element("div", "explorer-breadcrumbs");
   crumbs.tabIndex = 0;
@@ -97,6 +100,7 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
   back.onclick = () => step(-1);
   forward.onclick = () => step(1);
   up.onclick = () => visit(parentDirectory(getTab()?.path));
+  home.onclick = () => visit(".");
   refresh.onclick = () => visit(getTab()?.path);
   edit.onclick = () => editAddress();
   crumbs.onclick = event => { if (!event.target.closest("button")) editAddress(); };
@@ -261,7 +265,7 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
     back.disabled = !enabled || !(history?.index > 0);
     forward.disabled = !enabled || !history || history.index >= history.entries.length - 1;
     up.disabled = !enabled || !tab?.path?.startsWith("/") || tab.path === "/";
-    refresh.disabled = edit.disabled = quickButton.disabled = !enabled;
+    home.disabled = refresh.disabled = edit.disabled = quickButton.disabled = !enabled;
     input.disabled = go.disabled = !enabled;
     for (const part of crumbs.querySelectorAll("button")) part.disabled = !enabled;
     const pinned = items.some(item => item.path === tab?.path);
@@ -282,17 +286,19 @@ export function createFileExplorer({ mount, scope, getTab, navigate, api, toast,
 
 export function installSidebarResize(sidebar, handle) {
   const storageKey = "jayxterm.sidebarWidth";
-  const maximum = () => Math.max(224, Math.min(560, window.innerWidth * 0.55));
+  const minimum = 224;
+  let expandedWidth = minimum;
+  const maximum = () => Math.max(minimum, Math.min(560, Math.floor(window.innerWidth * 0.55)));
   const setWidth = value => {
-    const width = Math.round(Math.max(224, Math.min(maximum(), value)));
-    sidebar.style.setProperty("--sidebar-width", width + "px");
-    handle.setAttribute("aria-valuenow", width);
+    expandedWidth = Math.round(Math.max(minimum, Math.min(maximum(), value)));
+    sidebar.style.setProperty("--sidebar-width", expandedWidth + "px");
+    handle.setAttribute("aria-valuenow", expandedWidth);
     handle.setAttribute("aria-valuemax", Math.floor(maximum()));
   };
-  const persist = () => { try { localStorage.setItem(storageKey, sidebar.getBoundingClientRect().width); } catch {} };
+  const persist = () => { try { localStorage.setItem(storageKey, expandedWidth); } catch {} };
   let saved;
   try { saved = Number(localStorage.getItem(storageKey)); } catch {}
-  setWidth(saved >= 224 ? saved : 300);
+  setWidth(saved >= minimum ? saved : minimum);
   handle.onpointerdown = event => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -305,15 +311,15 @@ export function installSidebarResize(sidebar, handle) {
   };
   handle.onpointerup = event => { if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId); };
   handle.onlostpointercapture = handle.onpointercancel = () => { document.body.classList.remove("resizing-sidebar"); persist(); };
-  handle.ondblclick = () => { setWidth(300); persist(); };
+  handle.ondblclick = () => { setWidth(minimum); persist(); };
   handle.onkeydown = event => {
     let width = sidebar.getBoundingClientRect().width;
     if (event.key === "ArrowLeft") width -= 10;
     else if (event.key === "ArrowRight") width += 10;
-    else if (event.key === "Home") width = 224;
+    else if (event.key === "Home") width = minimum;
     else if (event.key === "End") width = maximum();
     else return;
     event.preventDefault(); setWidth(width); persist();
   };
-  window.addEventListener("resize", () => setWidth(sidebar.getBoundingClientRect().width));
+  window.addEventListener("resize", () => setWidth(expandedWidth));
 }

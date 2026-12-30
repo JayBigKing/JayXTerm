@@ -107,7 +107,7 @@ app.whenReady().then(async () => {
     await w.webContents.executeJavaScript(`(async()=>{
       document.querySelector('#new').click();
       const f=document.querySelector('#session-form');
-      f.elements.name.value='本地验收服务器';f.elements.host.value='127.0.0.1';f.elements.port.value='${server.address().port}';f.elements.username.value='jay';f.elements.group.value='开发环境';f.elements.password.value='qa-password';
+      f.elements.name.value='本地验收服务器';f.elements.host.value='127.0.0.1';f.elements.port.value='${server.address().port}';f.elements.username.value='jay';f.elements.group.value='开发环境/本地';f.elements.password.value='qa-password';
       f.requestSubmit();
       for(let i=0;i<50&&document.querySelector('#editor').open;i++)await new Promise(r=>setTimeout(r,100));
       const rows=[...document.querySelectorAll('.session')];
@@ -329,7 +329,7 @@ app.whenReady().then(async () => {
     });
     await w.webContents.executeJavaScript(`(async()=>{
       const row=[...document.querySelectorAll('.file-row')].find(r=>r.textContent.includes('upload-tree'));
-      row.querySelector('button').click();
+      row.querySelector('.download-one').click();
       for(let i=0;i<80;i++){await new Promise(r=>setTimeout(r,100));if(document.querySelector('#transfer-status').textContent.startsWith('完成'))return;}
       throw new Error('Folder download failed: '+document.querySelector('#transfer-status').textContent);
     })()`);

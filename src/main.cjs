@@ -716,6 +716,28 @@ ipcMain.handle("sftp:list", (e, { id, path: remote }) => {
   ensureOwner(e.sender, id);
   return request({ id, action: "list", path: remote });
 });
+ipcMain.handle("sftp:name", async (event, { id, parent, name, previous }) => {
+  ensureOwner(event.sender, id);
+  if (!editorConnectionReady(id)) throw new Error("请先连接 SSH");
+  const valid = value => typeof value === "string" && value.trim() && value !== "." &&
+    value !== ".." && !/[\/\0]/.test(value);
+  if (typeof parent !== "string" || !parent.startsWith("/") || parent.includes("\0") ||
+      path.posix.normalize(parent) !== parent || !valid(name) || (previous !== undefined && !valid(previous)))
+    throw new Error("无效的目录或文件名");
+  if (busyTransfers.has(id)) throw new Error("请等待当前文件操作完成");
+  busyTransfers.add(id);
+  try {
+    const target = path.posix.join(parent, name);
+    if ((await request({ id, action: "stat", path: target })).exists)
+      throw new Error("该名称已存在");
+    ensureOwner(event.sender, id);
+    if (!editorConnectionReady(id)) throw new Error("SSH 已断开");
+    if (previous === undefined) return await request({ id, action: "mkdir", path: target });
+    return await request({ id, action: "rename", path: path.posix.join(parent, previous), target });
+  } finally {
+    busyTransfers.delete(id);
+  }
+});
 ipcMain.handle("sftp:remove", async (event, { id, path: remote }) => {
   ensureOwner(event.sender, id);
   validateRemoteRemoval(remote);

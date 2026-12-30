@@ -42,7 +42,7 @@ async function check(win, fixture) {
     const icons = await run(`return Object.fromEntries([...document.querySelectorAll('#file-list .file-row')].map(row => [row.querySelector('.filename').textContent, {
       kind: row.querySelector('.file-icon').dataset.fileKind, height: row.getBoundingClientRect().height,
       svg: !!row.querySelector('.file-icon svg'), deleteIcon: !!row.querySelector('.delete-one svg'),
-      deleteLabel: row.querySelector('.delete-one').getAttribute('aria-label')
+      deleteLabel: row.querySelector('.delete-one')?.getAttribute('aria-label')
     }]));`);
     for (const [name, kind] of Object.entries(samples)) {
       assert.equal(icons[name].kind, kind, name);

@@ -8,7 +8,9 @@ import { installKeywordHighlights } from "./terminal-keywords.mjs";
 import { installTerminalSearch } from "./terminal-search.js";
 import { icon } from "./icons.js";
 import { fileIcon } from "./file-icons.js";
-import { createNavigation, commitNavigation } from "./file-navigation.mjs";
+import { installSidebar, sidebarMenu } from "./sidebar.js";
+import { FileTree, sortedFiles } from "./file-tree.mjs";
+import { createNavigation, commitNavigation, parentDirectory } from "./file-navigation.mjs";
 import { createFileExplorer, installSidebarResize } from "./file-explorer.js";
 import { installQuickPasswords } from "./quick-passwords.js";
 import { installSessionKeys } from "./session-keys.js";
@@ -36,7 +38,6 @@ const terminalDragType = "application/x-jayxterm-terminal";
 const windowTabDragType = "application/x-jayxterm-window-tab";
 const remoteDragType = "application/x-jayxterm-sftp";
 let focusedGroup;
-let sidebarMode = "sessions";
 let fileWorkspaceOpen = false;
 let fileWorkspaceVersion = 0;
 let fileOpen = "double";
@@ -221,27 +222,18 @@ async function openRemoteEditor(t, file) {
     return;
   }
   try {
-    await api.openRemoteEditor({ id: t.id, path: remoteJoin(t.path, file.name) });
+    await api.openRemoteEditor({ id: t.id, path: file.path });
   } catch (error) {
     toast("打开文件失败：" + error.message.replace(/^Error invoking remote method '[^']+': Error: /, ""));
   }
 }
-function setMode(mode) {
-  sidebarMode = mode;
-  const files = mode === "files" && !tabs.get(current)?.local;
-  $("#session-panel").classList.toggle("hidden", files);
-  $("#files-panel").classList.toggle("hidden", !files);
-  $("#mode-sessions").classList.toggle("active", !files);
-  $("#mode-files").classList.toggle("active", files);
-  const t = activeSshTab();
-  sidebarExplorer.render();
-  if (files && !t)
-    $("#file-list").replaceChildren(
-      el("div", "empty", "请先在会话中连接一台服务器。"),
-    );
-}
-$("#mode-sessions").onclick = () => setMode("sessions");
-$("#mode-files").onclick = () => setMode("files");
+const sidebar = installSidebar({
+  tabs, activeSshTab, connect, edit, renderFiles: renderSidebarFiles,
+  remove(session) {
+    pendingDelete = session.id;
+    $("#confirm-dialog").showModal();
+  },
+});
 const groupInput = $("#session-group");
 const groupPicker = $("#session-group-picker");
 function updateGroupPicker() {
@@ -260,69 +252,7 @@ groupPicker.onchange = () => {
 function renderSessions() {
   if ($("#editor").open) updateGroupPicker();
   $("#welcome-new span").textContent = sessions.length ? "新建会话" : "添加第一台服务器";
-  const list = $("#sessions");
-  list.replaceChildren();
-  const q = $("#search").value.toLowerCase();
-  const filtered = sessions.filter((s) =>
-    [s.name, s.host, s.username, s.group].join(" ").toLowerCase().includes(q),
-  );
-  if (!filtered.length)
-    list.append(
-      el(
-        "div",
-        "empty",
-        sessions.length
-          ? "没有匹配的会话"
-          : "还没有会话。\n添加一台服务器开始工作。",
-      ),
-    );
-  const groups = [...new Set(filtered.map((s) => s.group || "未分组"))].sort();
-  for (const group of groups) {
-    list.append(el("div", "group-heading", group));
-    for (const s of filtered.filter((s) => (s.group || "未分组") === group)) {
-      const row = el("div", "session");
-      row.tabIndex = 0;
-      row.title = "双击连接";
-      const server = el("span", "server-icon");
-      server.append(icon("server"));
-      row.append(server);
-      const info = el("div", "session-info");
-      info.append(
-        el("strong", "", s.name),
-        el("small", "", `${s.username}@${s.host}:${s.port}`),
-      );
-      row.append(info);
-      const tools = el("div", "session-tools");
-      for (const [name, title, handler] of [
-        ["connect", "连接", () => connect(s)],
-        ["edit", "编辑", () => edit(s)],
-        [
-          "trash",
-          "删除",
-          () => {
-            pendingDelete = s.id;
-            $("#confirm-dialog").showModal();
-          },
-        ],
-      ]) {
-        const b = el("button");
-        b.append(icon(name));
-        b.title = title;
-        b.setAttribute("aria-label", title + " " + s.name);
-        b.onclick = (e) => {
-          e.stopPropagation();
-          handler();
-        };
-        tools.append(b);
-      }
-      row.append(tools);
-      row.ondblclick = () => connect(s);
-      row.onkeydown = (e) => {
-        if (e.key === "Enter") connect(s);
-      };
-      list.append(row);
-    }
-  }
+  sidebar.render(sessions);
 }
 function edit(s = {}) {
   const form = $("#session-form");
@@ -442,7 +372,6 @@ $("#terminal-encoding").onchange = async () => {
 };
 $("#new").onclick = $("#welcome-new").onclick = () => edit();
 $("#editor-cancel").onclick = () => $("#editor").close();
-$("#search").oninput = renderSessions;
 // Use explicit checkbox state; unchecked fields are absent from FormData.
 let savingSession = false;
 $("#session-form").onsubmit = async (e) => {
@@ -543,7 +472,7 @@ function resetRemoteView(tab, message = "") {
   tab.path = ".";
   tab.navigation = createNavigation();
   tab.files = [];
-  tab.selected = null;
+  tab.tree = new FileTree();
   tab.fileError = message;
   tab.transferStatus = "";
 }
@@ -602,7 +531,10 @@ async function refreshTerminal(tab) {
     sendTerminal(tab, { type: "start" });
     renderTabIndicator(tab);
     if (current === previousId) activate(id, false);
-    else if (fileWorkspaceOpen) renderWorkspaceFiles(tab.group);
+    else {
+      sidebar.refresh();
+      if (fileWorkspaceOpen) renderWorkspaceFiles(tab.group);
+    }
   } catch (error) {
     toast(error.message);
   } finally {
@@ -818,6 +750,7 @@ function createTerminal(session, id, { moving = false, local = false } = {}) {
     path: ".",
     navigation: createNavigation(),
     files: [],
+    tree: new FileTree(),
     loadVersion: 0,
   };
   if (highlightKeywords) tab.highlights = installKeywordHighlights(term, theme);
@@ -904,7 +837,6 @@ function createTerminal(session, id, { moving = false, local = false } = {}) {
   if (!moving) {
     activate(id);
     if (!local) {
-      setMode("files");
       term.writeln("\x1b[32m正在连接 " + session.host + "…\x1b[0m");
     }
   }
@@ -959,7 +891,7 @@ function addGroup() {
   const focusGroup = () => {
     focusedGroup = group;
     activate(group.shown);
-    if (!group.shown) setMode("sessions");
+    if (!group.shown) sidebar.showConnections();
   };
   empty.onclick = focusGroup;
   heading.addEventListener("click", (event) => {
@@ -1147,6 +1079,7 @@ function renderTabs() {
     select.setAttribute("aria-pressed", String(visible));
   }
 }
+const terminalMeasure = new OffscreenCanvas(1, 1).getContext("2d");
 function fitTerminal(t) {
   if (
     t.moving ||
@@ -1155,10 +1088,22 @@ function fitTerminal(t) {
     t.group.shown !== t.id
   )
     return;
-  t.fit.fit();
+  const dimensions = t.fit.proposeDimensions();
+  if (dimensions) {
+    // xterm's DOM canvas rounds the entire line to pixels. Dividing that width
+    // by the old column count can lose a column after a fold or font preview.
+    // Use the same unrounded W advance as xterm, reserving its 14px scrollbar.
+    const { fontSize, fontFamily, overviewRuler } = t.term.options;
+    terminalMeasure.font = `${fontSize}px ${fontFamily}`;
+    const cellWidth = terminalMeasure.measureText("W").width;
+    const available = t.term.element.clientWidth - (overviewRuler?.width || 14);
+    const cols = cellWidth > 0 ? Math.max(2, Math.floor(available / cellWidth)) : dimensions.cols;
+    if (cols !== t.term.cols || dimensions.rows !== t.term.rows)
+      t.term.resize(cols, dimensions.rows);
+  }
   t.pane.dataset.cols = t.term.cols;
   t.pane.dataset.rows = t.term.rows;
-  // fit() emits nothing when the geometry is unchanged. Always resync a ready
+  // resize() emits nothing when the geometry is unchanged. Always resync a ready
   // shell, including the first fit that happened before SSH finished opening.
   if (t.state === "已连接")
     sendTerminal(t, {
@@ -1178,9 +1123,8 @@ function activate(id, focus = true) {
   syncGroups();
   api.windowTitle(t?.session.name || "工作空间");
   const remote = sshTab(t);
-  $("#focused-sftp").textContent = remote?.session.name || "SFTP";
+  $("#focused-sftp").title = $("#focused-sftp").textContent = remote?.session.name || "";
   $("#move-tab").disabled = !remote || remote.moving || remote.state !== "已连接";
-  $("#mode-files").disabled = !!t?.local;
   $("#cwd-help").disabled = !!t?.local;
   $("#terminal-encoding").disabled = remote?.state !== "已连接";
   $("#terminal-encoding").value = t?.encoding || "utf-8";
@@ -1190,8 +1134,8 @@ function activate(id, focus = true) {
   renderTabs();
   terminalSearch.activate();
   quickPasswords.activate();
+  sidebar.refresh();
   if (t) {
-    setMode(sidebarMode);
     if (!fileWorkspaceOpen)
       requestAnimationFrame(() => {
         if (current !== t.id || fileWorkspaceOpen) return;
@@ -1202,13 +1146,11 @@ function activate(id, focus = true) {
       ? `${t.session.name} · ${t.state === "已连接" ? "运行中" : t.state}`
       : `${t.session.username}@${t.session.host} · ${t.state}`;
     $("#remote-path").value = remote?.path || "";
-    if (remote) renderSidebarFiles(remote);
-    else $("#file-list").replaceChildren();
+    if (!remote) $("#file-list").replaceChildren();
   } else {
     $("#status").textContent = "就绪";
     $("#file-list").replaceChildren(el("div", "empty", "请先连接一台服务器。"));
     $("#remote-path").value = "";
-    setMode("sessions");
   }
 }
 function closeTab(id, disconnect = true) {
@@ -1241,6 +1183,7 @@ function closeTab(id, disconnect = true) {
   else {
     syncGroups();
     renderTabs();
+    sidebar.refresh();
   }
   if (!tabs.size && groups.length > 1) {
     for (const group of groups.splice(1)) {
@@ -1280,6 +1223,7 @@ api.onEvent((m) => {
     loadFiles(t, m.directory || ".");
     if (fileWorkspaceOpen) syncWorkspaceDirectory(t);
     if (current === t.id) activate(t.id);
+    else sidebar.refresh();
   } else if (m.type === "closed" || m.type === "error") {
     if (m.type === "closed" && t.state === "连接出错") return;
     t.echo.reset();
@@ -1291,6 +1235,7 @@ api.onEvent((m) => {
     if (fileWorkspaceOpen) renderWorkspaceFiles(t.group);
     t.term.writeln("\r\n\x1b[31m" + (m.message || "连接已关闭") + "\x1b[0m");
     if (current === t.id) activate(t.id, false);
+    else sidebar.refresh();
   } else if (m.type === "progress" && (t.transferring || t.localDragging)) {
     const text = `${m.files || 0} 个文件完成 · ${m.name?.split("/").pop() || ""} ${m.total ? Math.round((m.current / m.total) * 100) : 0}%`;
     showTransfer(t, text);
@@ -1316,31 +1261,99 @@ function size(n) {
       ? (n / 1024).toFixed(1) + " KB"
       : (n / 1048576).toFixed(1) + " MB";
 }
-function remoteJoin(base, name) {
-  return (base === "/" ? "" : base) + "/" + name;
+async function readBranch(tab, path, { ancestor = false } = {}) {
+  const { tree, id, loadVersion } = tab;
+  const request = api.list({ id, path });
+  tree.pending.set(path, request);
+  try {
+    const data = await request;
+    if (tree.pending.get(path) !== request || tabs.get(id) !== tab || tab.tree !== tree ||
+        tab.moving || (ancestor && tab.loadVersion !== loadVersion)) return false;
+    if (data.path !== path) throw new Error("远程目录已变化，请重新打开目录");
+    tree.update(path, sortedFiles(data));
+    return true;
+  } catch (error) {
+    if (!ancestor && tree.pending.get(path) === request && tab.tree === tree && current === id)
+      toast("无法读取目录 " + path + "：" + error.message);
+    return false;
+  } finally {
+    if (tree.pending.get(path) === request) tree.pending.delete(path);
+  }
 }
+
+// The current directory is already usable while we discover its accessible parents.
+// Some accounts can open their home directory but cannot list /home or /.
+async function locateDirectory(tab) {
+  const { tree, loadVersion } = tab;
+  let path = tab.path;
+  let changed = false;
+  for (let depth = 0; depth < 8 && path !== "/"; depth++) {
+    const parent = parentDirectory(path);
+    if (!tree.hasChild(parent, path)) {
+      if (!await readBranch(tab, parent, { ancestor: true })) break;
+      if (!tree.hasChild(parent, path)) break;
+      changed = true;
+    }
+    path = parent;
+  }
+  if (changed && tab.loadVersion === loadVersion) {
+    tree.reveal = true;
+    if (current === tab.id) renderSidebarFiles(tab);
+  }
+}
+
+async function toggleDirectory(tab, path) {
+  if (tab.moving || tab.state !== "已连接") return;
+  const tree = tab.tree;
+  if (tree.expanded(path)) tree.collapsed.add(path);
+  else if (tree.directories.has(path)) tree.collapsed.delete(path);
+  else if (tree.pending.has(path)) tree.pending.delete(path);
+  else {
+    const pending = readBranch(tab, path);
+    renderSidebarFiles(tab);
+    await pending;
+  }
+  if (current === tab.id && tab.tree === tree) renderSidebarFiles(tab);
+}
+
+async function refreshDirectory(tab, path) {
+  if (path === tab.path) return loadFiles(tab, path);
+  if (!tab.tree.directories.has(path) && !tab.tree.pending.has(path)) return;
+  if (await readBranch(tab, path) && current === tab.id) renderSidebarFiles(tab);
+}
+
 function renderSidebarFiles(tab) {
   sidebarExplorer.render();
-  renderFiles(tab, $("#file-list"));
-  $("#transfer-status").textContent = tab.transferStatus ||
-    (fileOpen === "single" ? "拖入上传 · 单击文件编辑" : "拖入上传 · 双击文件编辑");
+  renderFiles(tab, $("#file-list"), true);
+  $("#upload").disabled = tab.moving || tab.state !== "已连接";
+  $("#new-directory").disabled = tab.loading || tab.removing || !tab.path.startsWith("/");
+  const status = $("#transfer-status");
+  status.title = status.textContent = tab.transferStatus || tab.tree.selected || "点箭头展开 · 点目录名定位";
 }
+
+$("#file-list").onscroll = event => {
+  const tab = activeSshTab();
+  if (tab && event.target.clientHeight) tab.tree.scrollTop = event.target.scrollTop;
+};
 function warmLocalDrag() {
   if (localDragAvailable !== true || localDragWarmed) return;
   localDragWarmed = true;
   api.warmLocalDrag();
 }
-function renderFiles(t, list) {
+function renderFiles(t, list, tree = false) {
   highlightDropTarget(null);
   const hadFocus = list.contains(document.activeElement);
   list.tabIndex = 0;
-  list.setAttribute("aria-label", "远程文件列表");
+  list.setAttribute("aria-label", tree ? "远程文件树" : "远程文件列表");
+  const focusedPath = document.activeElement.closest(".file-row")?.dataset.path;
+  const focusedToggle = document.activeElement.classList.contains("tree-toggle");
   const location = JSON.stringify([t.id, t.path]);
   const scrollTop = list.dataset.location === location ? list.scrollTop : 0;
   list.dataset.location = location;
   list.setAttribute("aria-busy", String(!!t.loading));
   list.replaceChildren();
-  if (!t.files.length)
+  const rows = tree ? t.tree.rows(t.path) : t.files.map(file => ({ file }));
+  if (!rows.length)
     list.append(
       el(
         "div",
@@ -1350,11 +1363,36 @@ function renderFiles(t, list) {
           : t.fileError || "目录为空，可将本地文件或文件夹拖到这里上传。",
       ),
     );
-  for (const f of t.files) {
-    const row = el(
-      "div",
-      "file-row" + (t.selected?.name === f.name ? " selected" : ""),
-    );
+  const selected = t.tree.selected || t.path;
+  let focusTarget, currentRow;
+  const content = document.createDocumentFragment();
+  for (const { file: f, depth } of rows) {
+    const row = el("div", "file-row");
+    row.classList.toggle("selected", f.path === selected);
+    row.dataset.path = f.path;
+    if (tree) {
+      row.style.paddingLeft = Math.min(depth * 10, 44) + "px";
+      if (f.path === t.path) {
+        currentRow = row;
+        row.setAttribute("aria-current", "location");
+      }
+      if (f.directory) {
+        const toggle = el("button", "tree-toggle");
+        const expanded = t.tree.expanded(f.path);
+        const pending = t.tree.pending.has(f.path);
+        toggle.append(icon(pending ? "refresh" : expanded ? "chevronDown" : "chevronRight"));
+        toggle.title = pending ? "取消展开" : expanded ? "收起目录" : "展开目录";
+        toggle.setAttribute("aria-label", toggle.title + " " + f.name);
+        toggle.setAttribute("aria-expanded", expanded);
+        toggle.setAttribute("aria-busy", pending);
+        toggle.onclick = event => {
+          event.stopPropagation();
+          toggleDirectory(t, f.path);
+        };
+        row.append(toggle);
+      } else row.append(el("span", "tree-spacer"));
+    }
+    if (f.path === focusedPath) focusTarget = focusedToggle ? row.querySelector(".tree-toggle") : row;
     row.tabIndex = 0;
     row.setAttribute("role", "button");
     let localGesture = false;
@@ -1367,14 +1405,15 @@ function renderFiles(t, list) {
         localGesture = false;
         if (finder && event.isTrusted && event.pointerType === "mouse" && event.button === 0 &&
             !event.target.closest("button") && !t.localDragging && canDragRemote(t))
-          api.armFinderDrag({ id: t.id, path: remoteJoin(t.path, f.name), directory: f.directory });
+          api.armFinderDrag({ id: t.id, path: f.path, directory: f.directory });
       };
       row.ondragstart = (event) => {
         if (localGesture || (finder && event.isTrusted)) event.preventDefault();
-        else localGesture = startRemoteDrag(event, t.id, remoteJoin(t.path, f.name)) === true;
+        else localGesture = startRemoteDrag(event, t.id, f.path) === true;
       };
     }
-    const gesture = fileOpen === "single" && !f.symlink ? "单击" : "双击";
+    const single = !f.symlink && (fileOpen === "single" || (tree && f.directory));
+    const gesture = single ? "单击" : "双击";
     row.title = f.directory
       ? gesture + "进入目录；点击右侧带底线的箭头下载整个目录"
       : f.symlink ? "双击下载文件" : gesture + "编辑；点击右侧带底线的箭头下载文件";
@@ -1382,12 +1421,10 @@ function renderFiles(t, list) {
       row.title += localDragAvailable === "finder"
         ? "；拖动可复制到 Finder 或其他 SSH 面板"
         : "；拖动可复制到 Windows 桌面、文件夹或其他 SSH 面板";
-    if (f.directory) row.dataset.directory = remoteJoin(t.path, f.name);
-    row.append(
-      fileIcon(f),
-      el("span", "filename", f.name),
-      el("small", "", f.directory ? "目录" : size(f.size)),
-    );
+    if (f.directory) row.dataset.directory = f.path;
+    row.title = f.path + "\n" + row.title;
+    row.append(fileIcon(f), el("span", "filename", f.name));
+    if (!tree) row.append(el("small", "", f.directory ? "目录" : size(f.size)));
     const download = el("button", "download-one");
     download.type = "button";
     download.append(icon("download"));
@@ -1395,7 +1432,7 @@ function renderFiles(t, list) {
     download.setAttribute("aria-label", "下载 " + f.name);
     download.onclick = (e) => {
       e.stopPropagation();
-      transfer(t, "download", remoteJoin(t.path, f.name), f.directory);
+      transfer(t, "download", f.path, f.directory);
     };
     row.append(download);
     const remove = el("button", "delete-one");
@@ -1406,9 +1443,10 @@ function renderFiles(t, list) {
     remove.disabled = t.removing || t.moving || t.loading || t.state !== "已连接";
     remove.onclick = (event) => {
       event.stopPropagation();
-      deleteRemote(t, remoteJoin(t.path, f.name));
+      deleteRemote(t, f.path);
     };
-    row.append(remove);
+    const ancestor = f.directory && containsCurrentDirectory(t, f.path);
+    if (!ancestor) row.append(remove);
     if (localDragAvailable === true && !f.symlink) {
       const grip = el("button", "local-drag");
       grip.append(icon("grip"));
@@ -1433,7 +1471,7 @@ function renderFiles(t, list) {
         press = null;
         if (grip.hasPointerCapture(event.pointerId)) grip.releasePointerCapture(event.pointerId);
         if (t.loading || t.moving || t.state !== "已连接") return;
-        api.startLocalDrag({ id: t.id, path: remoteJoin(t.path, f.name) });
+        api.startLocalDrag({ id: t.id, path: f.path });
       };
       grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = () => { press = null; };
       grip.ondragstart = (event) => {
@@ -1443,20 +1481,23 @@ function renderFiles(t, list) {
       row.append(grip);
     }
     const open = () => {
-      if (t.loading || t.moving || t.state !== "已连接") return;
-      if (f.directory) loadFiles(t, remoteJoin(t.path, f.name));
-      else if (f.symlink) transfer(t, "download", remoteJoin(t.path, f.name));
+      if (t.loading || t.moving || t.removing || t.state !== "已连接") return;
+      if (f.directory) loadFiles(t, f.path, { reveal: tree });
+      else if (f.symlink) transfer(t, "download", f.path);
       else openRemoteEditor(t, f);
     };
     row.onclick = (event) => {
       if (localGesture) return;
-      t.selected = f;
-      list.querySelector(".file-row.selected")?.classList.remove("selected");
-      row.classList.add("selected");
-      if (fileOpen === "single" && !f.symlink && event.detail <= 1) open();
+      if (!(tree && f.directory)) {
+        t.tree.selected = f.path;
+        list.querySelector(".file-row.selected")?.classList.remove("selected");
+        row.classList.add("selected");
+        if (tree && !t.transferStatus) $("#transfer-status").title = $("#transfer-status").textContent = f.path;
+      }
+      if (single && event.detail <= 1) open();
     };
     row.ondblclick = (event) => {
-      if (!localGesture && !event.target.closest("button") && (fileOpen === "double" || f.symlink)) open();
+      if (!localGesture && !event.target.closest("button") && !single) open();
     };
     row.onkeydown = (e) => {
       if (e.key === "Enter" && e.target === row) {
@@ -1464,12 +1505,28 @@ function renderFiles(t, list) {
         open();
       }
     };
-    list.append(row);
+    if (tree) row.oncontextmenu = event => {
+      const actions = [
+        [f.directory ? "打开目录" : f.symlink ? "下载文件" : "编辑文本", open],
+        ["复制路径", () => api.writeClipboard(f.path).catch(error => toast(error.message))],
+      ];
+      if (!ancestor && !remove.disabled) {
+        actions.push(["重命名…", () => showFileNameDialog(t, f)], ["删除…", () => remove.click()]);
+      }
+      sidebarMenu(event, actions);
+    };
+    content.append(row);
   }
-  list.scrollTop = scrollTop;
-  if (hadFocus) (list.querySelector(".file-row.selected") || list).focus({ preventScroll: true });
+  list.append(content);
+  list.scrollTop = tree ? t.tree.scrollTop : scrollTop;
+  if (tree && t.tree.reveal && list.clientHeight) {
+    if (currentRow) currentRow.scrollIntoView({ block: "nearest" });
+    else list.scrollTop = 0;
+    t.tree.reveal = false;
+  }
+  if (hadFocus) (focusTarget || list.querySelector(".file-row.selected") || list).focus({ preventScroll: true });
 }
-async function loadFiles(t, path, { keepOnError = false, historyIndex } = {}) {
+async function loadFiles(t, path, { keepOnError = false, historyIndex, reveal = false } = {}) {
   if (t.state !== "已连接" || t.moving || t.local) return false;
   const v = ++t.loadVersion;
   t.loading = true;
@@ -1480,17 +1537,14 @@ async function loadFiles(t, path, { keepOnError = false, historyIndex } = {}) {
   try {
     const data = await api.list({ id: t.id, path });
     if (v !== t.loadVersion || !tabs.has(t.id)) return;
-    const selected = t.path === data.path ? t.selected?.name : null;
+    const changed = t.path !== data.path;
     commitNavigation(t.navigation, data.path, historyIndex);
     t.path = data.path;
-    t.files = data.files
-      .filter((f) => f.name !== "." && f.name !== "..")
-      .sort(
-        (a, b) =>
-          Number(b.directory) - Number(a.directory) ||
-          a.name.localeCompare(b.name),
-      );
-    t.selected = t.files.find(file => file.name === selected) || null;
+    t.files = sortedFiles(data);
+    if (changed || reveal || path !== t.path || !t.tree.directories.has(t.path)) {
+      t.tree.navigate(t.path, t.files);
+      void locateDirectory(t);
+    } else t.tree.update(t.path, t.files);
     return true;
   } catch (e) {
     if (v !== t.loadVersion || !tabs.has(t.id)) return;
@@ -1510,11 +1564,12 @@ async function loadFiles(t, path, { keepOnError = false, historyIndex } = {}) {
 }
 function showTransfer(t, message) {
   t.transferStatus = message;
-  if (current === t.id) $("#transfer-status").textContent = message;
+  if (current === t.id) $("#transfer-status").title = $("#transfer-status").textContent = message;
   if (t.group.filePanel && t.group.shown === t.id)
     t.group.filePanel.status.textContent = message;
 }
 async function deleteRemote(tab, path) {
+  if (containsCurrentDirectory(tab, path)) return toast("请先离开该目录");
   if (tab.transferring || tab.removing) return toast("请等待当前文件操作完成");
   const id = tab.id;
   tab.removing = true;
@@ -1524,14 +1579,14 @@ async function deleteRemote(tab, path) {
     const result = await api.removeRemote({ id, path });
     if (tabs.get(id) === tab && !result.cancelled) {
       showTransfer(tab, `已删除 ${result.files} 个文件、${result.directories} 个目录`);
-      await loadFiles(tab, tab.path);
+      await refreshDirectory(tab, parentDirectory(path));
     }
   } catch (error) {
     if (tabs.get(id) === tab) {
       toast(error.message);
       showTransfer(tab, "删除失败：" + error.message);
       // A recursive delete may have completed some entries before an error.
-      await loadFiles(tab, tab.path);
+      await refreshDirectory(tab, parentDirectory(path));
     }
   } finally {
     if (tabs.get(id) === tab) {
@@ -1573,7 +1628,7 @@ async function transfer(
         : `完成 ${r?.files || 0} 个文件 · ${size(r?.bytes || 0)}${r?.skipped ? " · 跳过 " + r.skipped + " 项" : ""}`,
     );
     if (!r?.cancelled && (token || files || action.startsWith("upload")))
-      loadFiles(t, t.path);
+      await refreshDirectory(t, path);
   } catch (error) {
     if (tabs.get(id) === tab) {
       toast(error.message);
@@ -1668,6 +1723,44 @@ $("#upload-directory").onclick = () => {
   const t = activeSshTab();
   if (t) transfer(t, "upload-directory", t.path);
 };
+$("#new-directory").onclick = () => {
+  $("#upload-options").hidePopover();
+  const tab = activeSshTab();
+  if (tab) showFileNameDialog(tab);
+};
+function containsCurrentDirectory(tab, path) {
+  return tab.path === path || tab.path.startsWith(path + "/");
+}
+function showFileNameDialog(tab, file) {
+  const dialog = $("#file-name-dialog");
+  const field = $("#file-name");
+  const parent = file ? parentDirectory(file.path) : tab.path;
+  const id = tab.id;
+  const action = file ? "重命名" : "新建目录";
+  $("#file-name-title").textContent = action;
+  $("#file-name-parent").textContent = tab.session.name + " · " + parent;
+  field.value = file?.name || "";
+  $("#file-name-cancel").onclick = () => dialog.close();
+  $("#file-name-form").onsubmit = async event => {
+    event.preventDefault();
+    const name = field.value;
+    dialog.close();
+    if (name === file?.name) return;
+    if (tabs.get(id) !== tab || tab.state !== "已连接" || tab.moving) return toast("连接已变化，请重试");
+    if (file?.directory && containsCurrentDirectory(tab, file.path))
+      return toast("请先离开该目录");
+    try {
+      await api.nameRemote({ id, parent, name, previous: file?.name });
+      if (tabs.get(id) !== tab) return;
+      showTransfer(tab, action + "成功：" + name);
+      await refreshDirectory(tab, parent);
+    } catch (error) {
+      toast(action + "失败：" + error.message);
+    }
+  };
+  dialog.showModal();
+  field.select();
+}
 function clearCwdQuery(tab) {
   clearTimeout(tab.cwdQuery?.timer);
   tab.cwdQuery = null;
@@ -1707,6 +1800,7 @@ function cwdCommand(host) {
   ].join(" ");
 }
 $("#sync-cwd").onclick = () => {
+  $("#upload-options").hidePopover();
   const t = activeSshTab();
   if (t?.state !== "已连接" || t.moving) {
     toast("请先连接 SSH");
@@ -1773,7 +1867,7 @@ function createWorkspacePanel(group) {
   root.addEventListener("pointerdown", focusGroup);
   empty.onclick = () => {
     focusGroup();
-    if (!tab()) setMode("sessions");
+    if (!tab()) sidebar.showConnections();
   };
   const explorer = createFileExplorer({ mount: tools, scope: root, getTab: tab, navigate: loadFiles, api, toast });
   addFileDropZone(root, list, tab);
@@ -1901,7 +1995,7 @@ api.onWindow(async (m) => {
   }
   if (m.type === "remote-text-saved") {
     const tab = tabs.get(m.id);
-    if (tab && tab.path === m.directory) loadFiles(tab, tab.path);
+    if (tab) refreshDirectory(tab, m.directory);
     return;
   }
   if (m.type === "clipboard") {
@@ -1979,7 +2073,6 @@ api.onWindow(async (m) => {
       t.term.options.disableStdin = true;
       t.pane.classList.add("moving");
       activate(id);
-      setMode("files");
       fitTerminal(t);
       t.term.scrollToLine(
         Math.max(0, t.term.buffer.active.baseY - (t.restoreDistance || 0)),
@@ -2117,7 +2210,7 @@ $("#session-import-form").onsubmit = async (event) => {
     sessions = result.sessions;
     renderSessions();
     importDialog.close();
-    setMode("sessions");
+    sidebar.showConnections();
     toast(`导入完成 · 新增 ${result.added} · 更新 ${result.updated} · 跳过 ${result.skipped}`);
   } catch (error) {
     importError.textContent = error.message;

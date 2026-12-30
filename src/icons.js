@@ -10,6 +10,7 @@ const drawings = {
   back: "M17 10H3m6-6-6 6 6 6",
   forward: "M3 10h14m-6-6 6 6-6 6",
   up: "M10 17V3m-6 6 6-6 6 6",
+  home: "M2 9l8-7 8 7M4 8v9h4v-6h4v6h4V8",
   down: "M10 3v14m-6-6 6 6 6-6",
   enter: "M17 4v6a2 2 0 0 1-2 2H3m4-4-4 4 4 4",
   refresh: "M16.5 7A7 7 0 1 0 17 12M16.5 2.5V7H12",

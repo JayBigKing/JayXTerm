@@ -67,44 +67,38 @@
       </header>
       <div class="app-content">
         <aside class="sidebar">
-          <nav class="side-modes">
-            <button id="mode-sessions" class="active"><span data-icon="server"></span>会话</button>
-            <button id="mode-files"><span data-icon="folder"></span>远程文件</button>
+          <nav class="side-modes hidden" aria-label="侧栏">
+            <button id="mode-sessions" aria-controls="session-panel" aria-pressed="true"><span data-icon="server"></span><span>连接</span></button>
+            <button id="mode-files" aria-controls="files-panel" aria-pressed="false" disabled><span data-icon="folder"></span><span>文件</span></button>
+            <button id="sidebar-fold" aria-controls="session-panel files-panel" aria-expanded="true" title="收起侧栏" aria-label="收起侧栏"><span data-icon="chevronLeft"></span></button>
           </nav>
           <div id="session-panel">
-            <div class="side-title">会话列表</div>
-            <div class="search">
-              <span data-icon="search"></span>
-              <input id="search" placeholder="搜索名称、主机、分组" />
+            <div class="connection-actions">
+              <div class="search">
+                <span data-icon="search"></span>
+                <input id="search" type="search" aria-label="搜索连接" placeholder="搜索连接" title="搜索名称、主机、用户名、端口或分组" />
+              </div>
+              <button id="new" class="new-session" title="新建会话" aria-label="新建会话"><span data-icon="plus"></span></button>
             </div>
-            <button class="primary new-session" id="new"><span data-icon="plus"></span>新建会话</button>
             <div id="sessions" class="sessions"></div>
+            <div id="session-detail" class="sidebar-footer"></div>
           </div>
           <aside class="files hidden" id="files-panel">
             <div class="file-heading">
-              <strong>远程文件</strong><span id="focused-sftp">SFTP</span>
-            </div>
-            <div class="file-actions">
-              <button id="upload" popovertarget="upload-options"><span data-icon="upload"></span>上传<span data-icon="chevronDown"></span></button>
-              <div
-                id="upload-options"
-                popover
-                class="action-popover"
-                aria-label="上传类型"
-              >
-                <button id="upload-file">选择文件…</button>
-                <button id="upload-directory">选择文件夹…</button>
+              <strong id="focused-sftp"></strong><span>SFTP</span>
+              <button id="upload" popovertarget="upload-options" title="上传、新建目录或同步 SSH 目录" aria-label="上传和目录操作"><span data-icon="upload"></span><span data-icon="chevronDown"></span></button>
+              <div id="upload-options" popover class="action-popover" aria-label="上传和目录操作">
+                <button id="upload-file">上传文件…</button>
+                <button id="upload-directory">上传目录…</button>
+                <button id="new-directory">新建目录…</button>
+                <button id="sync-cwd">同步 SSH 当前目录</button>
               </div>
-              <button id="sync-cwd" title="将远程文件面板切换到 SSH 当前目录">
-                <span data-icon="sync"></span>SSH 当前目录
-              </button>
             </div>
             <div id="file-explorer-tools"></div>
             <div id="file-list" class="file-list"></div>
-            <div id="transfer-status" class="transfer-status">
-              拖入上传 · 双击文件编辑
-            </div>
+            <div id="transfer-status" class="transfer-status sidebar-footer"></div>
           </aside>
+          <div id="sidebar-menu" class="action-popover" popover></div>
         </aside>
         <div id="sidebar-resize" class="sidebar-resize" role="separator" tabindex="0" aria-label="调整左侧栏宽度" aria-orientation="vertical" aria-valuemin="224" title="拖动调整宽度，双击恢复默认"></div>
         <main>
@@ -227,7 +221,7 @@ ABC xyz 0123456789 │ 中文字体预览，。！？</pre>
             <section id="settings-files" role="tabpanel" aria-labelledby="settings-tab-files" hidden>
               <h3>文件与存储</h3>
               <label>文件和目录打开方式<select name="fileOpen"><option value="double">双击打开</option><option value="single">单击打开</option></select></label>
-              <p class="form-note">适用于侧栏远程文件和文件空间。目录进入，文本文件打开编辑器。</p>
+              <p class="form-note">适用于侧栏文件和文件空间。侧栏中单击目录名进入，点击箭头展开或收起。</p>
               <label for="settings-cache">缓存位置</label>
               <div class="settings-cache-row"><input id="settings-cache" readonly /><button id="settings-choose-cache" type="button">选择…</button><button id="settings-default-cache" type="button">用默认位置</button></div>
               <p class="form-note" id="settings-cache-note">位置变更在下次启动时生效。</p>
@@ -319,7 +313,7 @@ ABC xyz 0123456789 │ 中文字体预览，。！？</pre>
           <div class="session-group-field">
             <label for="session-group">分组</label>
             <div class="session-group-control">
-              <input id="session-group" name="group" placeholder="例如：开发环境" autocomplete="off" />
+              <input id="session-group" name="group" placeholder="例如：开发环境/应用服务" autocomplete="off" />
               <select id="session-group-picker" aria-label="选择已有分组" title="选择已有分组" disabled>
                 <option value="" disabled hidden selected></option>
               </select>
@@ -417,6 +411,17 @@ ABC xyz 0123456789 │ 中文字体预览，。！？</pre>
         <button id="delete-cancel">取消</button
         ><button id="delete-confirm" class="danger">删除</button>
       </div>
+    </dialog>
+    <dialog id="file-name-dialog">
+      <form id="file-name-form">
+        <h2 id="file-name-title"></h2>
+        <p id="file-name-parent"></p>
+        <label>名称<input id="file-name" required autocomplete="off" /></label>
+        <div class="dialog-actions">
+          <button type="button" id="file-name-cancel">取消</button>
+          <button type="submit" class="primary">确定</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="cwd-dialog">
       <h2>同步 SSH 当前目录</h2>

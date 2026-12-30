@@ -105,7 +105,16 @@ async function check(win, fixture) {
       const width = $('.sidebar').getBoundingClientRect().width;
       $('#sidebar-resize').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true, cancelable:true}));
       if ($('.sidebar').getBoundingClientRect().width <= width) throw new Error('Sidebar cannot resize');
+      const expanded = $('.sidebar').offsetWidth;
+      $('#sidebar-fold').click();
+      window.dispatchEvent(new Event('resize'));
+      if ($('.sidebar').offsetWidth !== 36 || $('#sidebar-resize').checkVisibility())
+        throw new Error('Folded sidebar should only show the rail');
+      $('#mode-files').click();
+      if ($('.sidebar').offsetWidth !== expanded || !$('#files-panel').checkVisibility())
+        throw new Error('Unfolding lost the expanded width or file view');
       $('#sidebar-resize').dispatchEvent(new MouseEvent('dblclick', {bubbles:true}));
+      if ($('.sidebar').offsetWidth !== 224) throw new Error('Sidebar did not reset to 224px');
     `);
     await navigate(win, "/home/jay/projects");
     await run(win, `
@@ -122,16 +131,74 @@ async function check(win, fixture) {
     const id = await run(win, `return window.api.newWindow();`);
     other = BrowserWindow.getAllWindows().find(window => window.webContents.id === id);
     await other.frontendReady;
+    fixture.files.set("/home/jay/projects/同名.txt", Buffer.from("nested"));
+    fixture.files.set("/home/jay/同名.txt", Buffer.from("home"));
     await run(other, `
-      await wait(() => [...document.querySelectorAll('.session')].some(row => row.textContent.includes('本地验收服务器')));
-      [...document.querySelectorAll('.session')].find(row => row.textContent.includes('本地验收服务器')).querySelector('button').click();
+      const local = () => [...document.querySelectorAll('.session')].find(row => row.textContent.includes('本地验收服务器'));
+      await wait(local);
+      if ($('.side-modes').checkVisibility() || local().offsetHeight !== 29)
+        throw new Error('Expected a compact connection tree before SSH connects');
+      const group = () => $('.group-heading[title="本地"]');
+      group().click();
+      if (local().checkVisibility()) throw new Error('Nested group did not collapse');
+      const search = query => {
+        $('#search').value = query;
+        $('#search').dispatchEvent(new Event('input'));
+      };
+      search('开发环境/本地');
+      if (!local().checkVisibility()) throw new Error('Search did not reveal the nested session');
+      search('');
+      if (local().checkVisibility()) throw new Error('Search discarded the previous group state');
+      group().click();
+      local().querySelector('button').click();
       await wait(() => $('#remote-path').value === '/home/jay' && !$('#refresh').disabled);
       await wait(() => $('#file-explorer-tools .shortcut-open[title="/home/jay/projects"]')?.textContent.includes('项目代码 <开发>'));
       if (!$('#file-back').disabled) throw new Error('Independent connection inherited another tab history');
+      if (!$('#files-panel').checkVisibility() || !local().classList.contains('connected'))
+        throw new Error('First connection did not open the file tree');
+      const project = () => $('#file-list [data-directory$="/projects"]');
+      const nested = () => $('#file-list [data-path$="/projects/drop.txt"]');
+      const home = $('#remote-path').value;
+      project().querySelector('.tree-toggle').click();
+      await wait(nested);
+      if ($('#remote-path').value !== home || !$('#file-back').disabled)
+        throw new Error('Expanding a folder navigated the active session');
+      project().querySelector('.tree-toggle').click();
+      if (nested()) throw new Error('Folded folder still shows its children');
+      project().querySelector('.filename').click();
+      await wait(() => $('#remote-path').value === home + '/projects' && nested());
+      if (project().querySelector('.delete-one')) throw new Error('Current directory must not be deletable');
+      $('#mode-sessions').click();
+      local().querySelector('button').click();
+      await wait(() => document.querySelectorAll('.tab').length === 2 && $('#remote-path').value === home && !$('#refresh').disabled);
+      if (!$('#session-panel').checkVisibility()) throw new Error('Second connection changed the manual sidebar choice');
       $('#mode-files').click();
+      if (nested()) throw new Error('New tab inherited the first tree');
+      $('.tab.active .close').click();
+      if ($('#remote-path').value !== home + '/projects' || !nested())
+        throw new Error('Switching tabs lost the first directory or expanded branch');
+      $('#file-back').click();
+      await wait(() => $('#remote-path').value === home && !$('#refresh').disabled);
+      const child = $('#file-list [data-path$="/projects/同名.txt"]');
+      child.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      [...document.querySelectorAll('#sidebar-menu button')].find(button => button.textContent.includes('重命名')).click();
+      $('#file-name').value = '重命名.txt';
+      $('#file-name-form').requestSubmit();
+      await wait(() => $('#file-list [data-path$="/projects/重命名.txt"]'));
+      if ($('#remote-path').value !== home || $('#file-list [data-path$="/projects/同名.txt"]'))
+        throw new Error('Rename navigated away from home or left a stale branch');
+      $('#upload').click();
+      $('#new-directory').click();
+      $('#file-name').value = '新建目录';
+      $('#file-name-form').requestSubmit();
+      await wait(() => $('#file-list [data-directory$="/新建目录"]') && !$('#refresh').disabled);
       openQuickAccess($('#files-panel')).querySelector('[data-bookmark-path="/home/jay/projects"] [data-action="remove"]').click();
       await wait(() => !$('#file-explorer-tools [data-bookmark-path="/home/jay/projects"]'));
     `);
+    assert.equal(fixture.files.get("/home/jay/同名.txt").toString(), "home");
+    assert.equal(fixture.files.get("/home/jay/projects/重命名.txt").toString(), "nested");
+    assert.ok(fixture.dirs.has("/home/jay/新建目录"));
+    console.log("PASS: compact sidebar, group search, fold and restore, per-tab trees and nested SFTP actions");
     await run(win, `
       await wait(() => !$('#file-explorer-tools [data-bookmark-path="/home/jay/projects"]') && !$('#file-pin').disabled);
       $('#file-pin').click();
@@ -195,6 +262,10 @@ async function check(win, fixture) {
     await navigate(win, "/home/jay");
     console.log("PASS: explorer history, refresh, breadcrumbs, failure recovery, stale listings, quick access persistence/isolation/sync, keyboard navigation and shared file space");
   } finally {
+    fixture.files.delete("/home/jay/同名.txt");
+    fixture.files.delete("/home/jay/projects/同名.txt");
+    fixture.files.delete("/home/jay/projects/重命名.txt");
+    fixture.dirs.delete("/home/jay/新建目录");
     fixture.deniedReads.clear();
     fixture.listingDelays.clear();
     other?.destroy();

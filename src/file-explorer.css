@@ -75,3 +75,44 @@
 .files .file-list, .workspace-files .file-list { border-top: 1px solid var(--page-line); }
 .file-row { min-height: 30px; border-radius: 3px; }
 .sidebar .file-row .file-icon[data-file-kind="folder"] { color: var(--warning); }
+.files { container-type: inline-size; }
+.files .explorer-address { margin: 0; }
+.files .explorer-toolbar { gap: 1px; padding: 4px 0; }
+.files .explorer-toolbar .explorer-button {
+  padding: 3px;
+  min-width: 24px;
+  border: 0;
+}
+.files .explorer-toolbar [data-action="pin"] {
+  white-space: nowrap;
+  padding-inline: 2px;
+}
+@container (width < 192px) {
+  .files .explorer-toolbar [data-action="pin"] svg { display: none; }
+}
+.files .file-list { min-height: 0; padding: 4px 0; }
+.files .file-row {
+  height: 29px;
+  min-height: 29px;
+  padding: 0;
+  gap: 2px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.files .file-row:hover:not(.selected, .drop-active) { background: var(--hover); }
+.files .file-row .filename { padding-left: 2px; }
+.files .file-row button { width: 20px; padding: 2px; }
+.files .file-row .tree-toggle, .tree-spacer {
+  flex: 0 0 16px;
+  width: 16px;
+}
+.files .file-row .tree-toggle {
+  padding: 0;
+  height: 23px;
+  border: 0;
+  background: transparent;
+  color: var(--page-muted);
+}
+.files .file-row .tree-toggle:hover { background: var(--surface); color: var(--page-ink); }
+.tree-toggle[aria-busy="true"] svg { animation: tree-loading 1s linear infinite; }
+@keyframes tree-loading { to { transform: rotate(360deg); } }

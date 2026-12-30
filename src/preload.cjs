@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld("api", {
     remove: (entry) => ipcRenderer.invoke("file-bookmarks:remove", entry),
   },
   removeRemote: (s) => ipcRenderer.invoke("sftp:remove", s),
+  nameRemote: (s) => ipcRenderer.invoke("sftp:name", s),
   shellDirectory: (id) => ipcRenderer.invoke("ssh:directory", id),
   localDragAvailable: () => ipcRenderer.invoke("local-drag:available"),
   warmLocalDrag: () => ipcRenderer.send("local-drag:warm"),
