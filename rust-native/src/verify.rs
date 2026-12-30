@@ -16,7 +16,8 @@ fn operation(auth: &Auth, operation: Operation) -> Result<Outcome> {
     println!(
         "SFTP: {}",
         match &operation {
-            Operation::List(_) => "list",
+            Operation::List(_) | Operation::Locate(_) => "list",
+            Operation::Expand(_) => "expand",
             Operation::Upload { .. } => "upload",
             Operation::Download { .. } => "download",
             Operation::ReadText(_) => "read text",
@@ -110,13 +111,28 @@ pub fn run(port: u16, root: &Path) -> Result<()> {
         connected && String::from_utf8_lossy(&output).contains("RUST_SSH_中文"),
         "SSH PTY roundtrip failed"
     );
-    let Outcome::List(path, entries) = operation(&auth, Operation::List(".".into()))? else {
+    let Outcome::List {
+        path,
+        entries,
+        parents,
+    } = operation(&auth, Operation::Locate(".".into()))?
+    else {
         bail!("wrong list outcome");
     };
     ensure!(
         path == "/home/jay" && entries.iter().any(|e| e.name == "README.md"),
         "SFTP listing mismatch"
     );
+    ensure!(
+        parents.iter().any(|(path, _)| path == "/home"),
+        "missing home parent"
+    );
+    let Outcome::Expanded(branch, _) =
+        operation(&auth, Operation::Expand("/home/jay/projects".into()))?
+    else {
+        bail!("expanding a branch must not navigate the tab");
+    };
+    ensure!(branch == "/home/jay/projects", "wrong branch expanded");
     if cfg!(windows) {
         println!("Native drag: Rust manifest and SFTP -> OLE IStream");
         let service =

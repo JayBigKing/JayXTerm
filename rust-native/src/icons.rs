@@ -11,6 +11,10 @@ pub enum Icon {
     Down,
     Enter,
     ChevronDown,
+    ChevronRight,
+    ChevronLeft,
+    Open,
+    Home,
     Refresh,
     Edit,
     Star,
@@ -68,6 +72,25 @@ impl Icon {
                 path(&[(4., 10. + dir), (10., 10. + 7. * dir), (16., 10. + dir)]);
             }
             Self::ChevronDown => path(&[(5., 7.5), (10., 12.5), (15., 7.5)]),
+            Self::ChevronRight => path(&[(7.5, 5.), (12.5, 10.), (7.5, 15.)]),
+            Self::ChevronLeft => path(&[(12.5, 5.), (7.5, 10.), (12.5, 15.)]),
+            Self::Open => {
+                path(&[(10., 4.), (16., 4.), (16., 10.)]);
+                line((4., 16.), (16., 4.));
+            }
+            Self::Home => {
+                path(&[(2., 9.), (10., 2.), (18., 9.)]);
+                path(&[
+                    (4., 8.),
+                    (4., 17.),
+                    (8., 17.),
+                    (8., 12.),
+                    (12., 12.),
+                    (12., 17.),
+                    (16., 17.),
+                    (16., 8.),
+                ]);
+            }
             Self::Enter => {
                 path(&[(17., 4.), (17., 12.), (3., 12.)]);
                 path(&[(7., 8.), (3., 12.), (7., 16.)]);

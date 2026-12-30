@@ -1,3 +1,6 @@
+mod file_tree;
+mod sidebar;
+
 use crate::{
     config::{self, Bookmark, PasswordLabel, Session, Settings, Store},
     connection::{self, Auth, Connection},
@@ -30,7 +33,7 @@ struct Tab {
     status: String,
     path: String,
     path_input: String,
-    entries: Vec<files::Entry>,
+    tree: file_tree::FileTree,
     history: Vec<String>,
     history_index: usize,
     navigating: Option<usize>,
@@ -51,8 +54,7 @@ struct Workspace {
     active: [Option<u64>; 4],
     focused: usize,
     files: bool,
-    sidebar_files: bool,
-    filter: String,
+    sidebar: sidebar::Sidebar,
 }
 struct SessionForm {
     session: Session,
@@ -88,6 +90,7 @@ struct Running {
     target: Target,
     task: files::Task,
     description: String,
+    refresh_parent: Option<String>,
 }
 enum Action {
     Local(u64, String),
@@ -372,7 +375,7 @@ impl App {
             }
         }
         for (id, path) in directories {
-            self.start_file(id, Operation::List(path), ctx);
+            self.start_file(id, Operation::Locate(path), ctx);
         }
         if self.store.data.settings.save_history && !passwords.is_empty() {
             for password in passwords {
@@ -408,9 +411,16 @@ impl App {
         }
         let mut refresh = Vec::new();
         for (index, target, outcome) in finished.into_iter().rev() {
-            self.tasks.remove(index);
+            let running = self.tasks.remove(index);
             match (target, outcome) {
-                (Target::Tab(id), Outcome::List(path, entries)) => {
+                (
+                    Target::Tab(id),
+                    Outcome::List {
+                        path,
+                        entries,
+                        parents,
+                    },
+                ) => {
                     if let Some(tab) = self.tabs.get_mut(&id) {
                         if let Some(index) = tab.navigating.take() {
                             tab.history_index = index;
@@ -421,12 +431,21 @@ impl App {
                         }
                         tab.path = path.clone();
                         tab.path_input = path;
-                        tab.entries = entries;
+                        tab.tree.navigate(&tab.path, entries, parents);
+                        tab.transfer.clear();
+                    }
+                }
+                (Target::Tab(id), Outcome::Expanded(path, entries)) => {
+                    if let Some(tab) = self.tabs.get_mut(&id) {
+                        tab.tree.expand(path, entries);
                         tab.transfer.clear();
                     }
                 }
                 (Target::Tab(id), Outcome::Text(file)) => {
-                    if let Some(auth) = self.tabs.get(&id).and_then(|t| t.auth.clone()) {
+                    if let Some(tab) = self.tabs.get_mut(&id)
+                        && let Some(auth) = tab.auth.clone()
+                    {
+                        tab.transfer.clear();
                         let id = self.id();
                         self.editors.insert(
                             id,
@@ -473,14 +492,19 @@ impl App {
                 (Target::Tab(id), Outcome::Done(message)) => {
                     if let Some(tab) = self.tabs.get_mut(&id) {
                         tab.transfer = message;
-                        refresh.push((id, tab.path.clone()));
+                        tab.tree.selected = None;
+                        let operation = match running.refresh_parent {
+                            Some(path) if path != tab.path => Operation::Expand(path),
+                            _ => Operation::List(tab.path.clone()),
+                        };
+                        refresh.push((id, operation));
                     }
                 }
                 _ => {}
             }
         }
-        for (id, path) in refresh {
-            self.start_file(id, Operation::List(path), ctx);
+        for (id, operation) in refresh {
+            self.start_file(id, operation, ctx);
         }
     }
     fn start_file(&mut self, id: u64, operation: Operation, ctx: &egui::Context) {
@@ -495,8 +519,14 @@ impl App {
             self.notice = "请先建立 SSH 连接".into();
             return;
         };
+        let refresh_parent = match &operation {
+            Operation::Delete(path) | Operation::Rename { source: path, .. } => {
+                Some(files::parent(path))
+            }
+            _ => None,
+        };
         let description = match operation {
-            Operation::List(_) => "读取目录",
+            Operation::List(_) | Operation::Locate(_) | Operation::Expand(_) => "读取目录",
             Operation::Upload { .. } => "上传",
             Operation::Download { .. } => "下载",
             Operation::Delete(_) => "删除",
@@ -510,6 +540,7 @@ impl App {
             target: Target::Tab(id),
             task: files::start(auth, operation, ctx.clone()),
             description: description.into(),
+            refresh_parent,
         });
     }
     fn open_session(&mut self, workspace: u64, session: Session, ctx: &egui::Context) {
@@ -572,7 +603,7 @@ impl App {
                 status: "连接中…".into(),
                 path: ".".into(),
                 path_input: ".".into(),
-                entries: Vec::new(),
+                tree: file_tree::FileTree::default(),
                 history: Vec::new(),
                 history_index: 0,
                 navigating: None,
@@ -584,7 +615,6 @@ impl App {
         );
         if let Some(w) = self.workspaces.get_mut(&workspace) {
             w.active[group] = Some(id);
-            w.sidebar_files = true;
         }
     }
     fn local(&mut self, workspace: u64, shell: String, ctx: &egui::Context) {
@@ -614,7 +644,7 @@ impl App {
                 status: "启动中…".into(),
                 path: String::new(),
                 path_input: String::new(),
-                entries: Vec::new(),
+                tree: file_tree::FileTree::default(),
                 history: Vec::new(),
                 history_index: 0,
                 navigating: None,
@@ -675,6 +705,11 @@ impl App {
                         tab.history.clear();
                         tab.history_index = 0;
                         tab.path = ".".into();
+                        tab.path_input = tab.path.clone();
+                        tab.path_editing = false;
+                        tab.navigating = None;
+                        tab.transfer.clear();
+                        tab.tree = file_tree::FileTree::default();
                     }
                 }
                 Action::Duplicate(id) => {
@@ -770,6 +805,7 @@ impl App {
                         editor.status = "保存中…".into();
                         self.tasks.push(Running {
                             target: Target::Editor(id),
+                            refresh_parent: None,
                             task: files::start(
                                 editor.auth.clone(),
                                 Operation::SaveText {
@@ -789,6 +825,7 @@ impl App {
                     if let Some(editor) = self.editors.get(&id) {
                         self.tasks.push(Running {
                             target: Target::Editor(id),
+                            refresh_parent: None,
                             task: files::start(
                                 editor.auth.clone(),
                                 Operation::ReadText(editor.file.path.clone()),
@@ -1071,188 +1108,7 @@ impl App {
             let min_split_width = 2.0 * (200.0 + inset) + gap + f32::from(divider);
             sidebar_limit = sidebar_limit.min(width - min_split_width);
         }
-        egui::SidePanel::left("sidebar")
-            .default_width(300.0)
-            .min_width(224.0)
-            .max_width(sidebar_limit.max(224.0))
-            .frame(theme::frame(
-                palette.page,
-                egui::Margin {
-                    right: 13,
-                    ..egui::Margin::same(12)
-                },
-            ))
-            .resizable(true)
-            .show(ctx, |ui| {
-                let modes_size = Vec2::new(ui.available_width(), 33.5);
-                ui.allocate_ui_with_layout(
-                    modes_size,
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.spacing_mut().interact_size.y = modes_size.y;
-                        ui.spacing_mut().button_padding = Vec2::new(8.0, 7.0);
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        let w = self.workspaces.get_mut(&wid).unwrap();
-                        for (files, name, width) in
-                            [(false, "会话", 58.5), (true, "远程文件", 86.5)]
-                        {
-                            let button = egui::Button::new(name)
-                                .selected(w.sidebar_files == files)
-                                .corner_radius(7)
-                                .stroke(egui::Stroke::NONE);
-                            if ui.add_sized([width, modes_size.y], button).clicked() {
-                                w.sidebar_files = files;
-                            }
-                        }
-                    },
-                );
-                let file_mode = self.workspaces.get(&wid).is_some_and(|w| w.sidebar_files);
-                if file_mode {
-                    if let Some(id) = self.active(wid) {
-                        self.file_panel(ui, id);
-                    } else {
-                        ui.label("连接后浏览远程文件");
-                    }
-                } else {
-                    let w = self.workspaces.get_mut(&wid).unwrap();
-                    ui.add_space(14.0);
-                    let new_session = egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(3, 0))
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            egui::Frame::new()
-                                .inner_margin(egui::Margin::symmetric(5, 0))
-                                .show(ui, |ui| {
-                                    theme::text_line(
-                                        ui,
-                                        15.0,
-                                        RichText::new("会话列表").small().color(palette.muted),
-                                    );
-                                });
-                            ui.add_space(14.0);
-                            let search = ui.add(
-                                theme::singleline(ui, &mut w.filter, 11.0, 35.0, 25)
-                                    .hint_text("搜索名称、主机、分组")
-                                    .desired_width(f32::INFINITY),
-                            );
-                            let lens = search.rect.left_center() + Vec2::new(14.0, -1.0);
-                            let stroke = egui::Stroke::new(1.2_f32, palette.muted);
-                            ui.painter().circle_stroke(lens, 3.5, stroke);
-                            ui.painter().line_segment(
-                                [lens + Vec2::splat(2.5), lens + Vec2::splat(5.5)],
-                                stroke,
-                            );
-                            ui.add_space(12.0);
-                            theme::primary(
-                                ui,
-                                "新建会话",
-                                palette,
-                                Vec2::new(ui.available_width(), BUTTON_HEIGHT),
-                                Some(Icon::Plus),
-                            )
-                        })
-                        .inner;
-                    let filter = w.filter.to_lowercase();
-                    if new_session.clicked() {
-                        self.actions.push(Action::Edit(
-                            wid,
-                            Session {
-                                encoding: settings.default_encoding.clone(),
-                                ..Session::default()
-                            },
-                        ));
-                    }
-                    ui.add_space(12.0);
-                    let mut grouped = BTreeMap::<String, Vec<Session>>::new();
-                    for s in &self.store.data.sessions {
-                        if format!("{} {} {} {}", s.name, s.host, s.username, s.group)
-                            .to_lowercase()
-                            .contains(&filter)
-                        {
-                            grouped
-                                .entry(if s.group.is_empty() {
-                                    "未分组".into()
-                                } else {
-                                    s.group.clone()
-                                })
-                                .or_default()
-                                .push(s.clone());
-                        }
-                    }
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        for (group, sessions) in grouped {
-                            egui::CollapsingHeader::new(group)
-                                .default_open(true)
-                                .show(ui, |ui| {
-                                    for session in sessions {
-                                        let (rect, response) = ui.allocate_exact_size(
-                                            Vec2::new(ui.available_width(), 57.0),
-                                            egui::Sense::click(),
-                                        );
-                                        if response.hovered() {
-                                            ui.painter().rect_filled(rect, 6.0, palette.hover);
-                                        }
-                                        let icon = egui::Rect::from_min_size(
-                                            rect.min + Vec2::new(8.0, 12.0),
-                                            Vec2::new(28.0, 31.0),
-                                        );
-                                        ui.painter().rect_stroke(
-                                            icon,
-                                            5.0,
-                                            egui::Stroke::new(1.0_f32, palette.line),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                        Icon::Server.paint(ui, icon.center(), 18., palette.muted);
-                                        let painter = ui.painter().with_clip_rect(rect);
-                                        painter.text(
-                                            rect.min + Vec2::new(47.0, 10.0),
-                                            egui::Align2::LEFT_TOP,
-                                            &session.name,
-                                            egui::FontId::proportional(12.0),
-                                            palette.ink,
-                                        );
-                                        painter.text(
-                                            rect.min + Vec2::new(47.0, 33.0),
-                                            egui::Align2::LEFT_TOP,
-                                            format!(
-                                                "{}@{}:{}",
-                                                session.username, session.host, session.port
-                                            ),
-                                            egui::FontId::monospace(10.0),
-                                            palette.muted,
-                                        );
-                                        if response.double_clicked() {
-                                            self.actions.push(Action::Open(wid, session.clone()));
-                                        }
-                                        response
-                                            .on_hover_text(format!(
-                                                "{}@{}:{}\n双击连接",
-                                                session.username, session.host, session.port
-                                            ))
-                                            .context_menu(|ui| {
-                                                if ui.button("连接").clicked() {
-                                                    self.actions
-                                                        .push(Action::Open(wid, session.clone()));
-                                                    ui.close_menu();
-                                                }
-                                                if ui.button("编辑").clicked() {
-                                                    self.actions
-                                                        .push(Action::Edit(wid, session.clone()));
-                                                    ui.close_menu();
-                                                }
-                                                if ui.button("删除会话").clicked() {
-                                                    self.actions.push(Action::RemoveSession(
-                                                        session.id.clone(),
-                                                    ));
-                                                    ui.close_menu();
-                                                }
-                                            });
-                                    }
-                                });
-                        }
-                    });
-                }
-            });
+        self.sidebar(ctx, wid, &settings, palette, sidebar_limit);
         self.repair_active();
         egui::CentralPanel::default()
             .frame(theme::frame(
@@ -1534,7 +1390,7 @@ impl App {
         let files = self.workspaces[&wid].files;
         if let Some(id) = active {
             if files {
-                self.file_panel(ui, id);
+                self.file_panel(ui, id, false);
             } else if let Some(tab) = self.tabs.get_mut(&id) {
                 if !tab.connected
                     && !tab.status.starts_with("连接")
@@ -1739,7 +1595,7 @@ impl App {
             self.actions.push(Action::Local(wid, shell));
         }
     }
-    fn file_panel(&mut self, ui: &mut egui::Ui, id: u64) {
+    fn file_panel(&mut self, ui: &mut egui::Ui, id: u64, tree: bool) {
         let busy = self.busy(Target::Tab(id));
         let Some(tab) = self.tabs.get_mut(&id) else {
             return;
@@ -1748,6 +1604,12 @@ impl App {
             ui.label("本地终端没有 SFTP 面板");
             return;
         };
+        let palette = theme::Palette::new(
+            self.settings
+                .as_ref()
+                .unwrap_or(&self.store.data.settings)
+                .background,
+        );
         let list_spacing = ui.spacing().item_spacing;
         ui.spacing_mut().interact_size.y = 30.0;
         ui.spacing_mut().button_padding = Vec2::new(5.0, 6.0);
@@ -1775,40 +1637,86 @@ impl App {
         if edit_path {
             tab.path_editing = true;
         }
+        let mut sync_directory = false;
         ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(!busy && tab.connected, |ui| {
-                ui.spacing_mut().button_padding.x = 22.;
-                let upload = ui.menu_button("上传", |ui| {
-                    let sources = if ui.button("上传文件…").clicked() {
-                        ui.close_menu();
-                        rfd::FileDialog::new().pick_files()
-                    } else if ui.button("上传目录…").clicked() {
-                        ui.close_menu();
-                        rfd::FileDialog::new().pick_folder().map(|dir| vec![dir])
-                    } else {
-                        None
-                    };
-                    if let Some(sources) = sources {
-                        requested = Some(Operation::Upload {
-                            sources,
-                            destination: tab.path.clone(),
-                        });
+            if tree {
+                let size = Vec2::new(ui.available_width() - 46., 28.);
+                let (mut rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+                ui.painter().circle_filled(
+                    rect.left_center() + Vec2::new(6., 0.),
+                    3.,
+                    sidebar::green(palette),
+                );
+                rect.min.x += 15.;
+                let protocol = ui.painter().text(
+                    rect.right_center(),
+                    egui::Align2::RIGHT_CENTER,
+                    "SFTP",
+                    egui::FontId::proportional(11.),
+                    palette.muted,
+                );
+                rect.max.x = protocol.left() - 5.;
+                sidebar::text(ui, rect, &tab.name, 12., palette.ink);
+                response.on_hover_text(&tab.name);
+            }
+            if !tree || !busy {
+                ui.add_enabled_ui(!busy && tab.connected, |ui| {
+                    ui.spacing_mut().button_padding.x = if tree { 19. } else { 22. };
+                    let upload = ui.menu_button(if tree { "" } else { "上传" }, |ui| {
+                        ui.spacing_mut().button_padding.x = 7.;
+                        let sources = if ui.button("上传文件…").clicked() {
+                            ui.close_menu();
+                            rfd::FileDialog::new().pick_files()
+                        } else if ui.button("上传目录…").clicked() {
+                            ui.close_menu();
+                            rfd::FileDialog::new().pick_folder().map(|dir| vec![dir])
+                        } else {
+                            None
+                        };
+                        if let Some(sources) = sources {
+                            requested = Some(Operation::Upload {
+                                sources,
+                                destination: tab.path.clone(),
+                            });
+                        }
+                        if tree {
+                            ui.separator();
+                            if ui.button("新建目录").clicked() {
+                                self.actions.push(Action::NewDirectory(id));
+                                ui.close_menu();
+                            }
+                            if ui.button("同步 SSH 目录").clicked() {
+                                sync_directory = true;
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                    let rect = upload.response.rect;
+                    if tree {
+                        upload
+                            .response
+                            .on_hover_text("上传、新建目录或同步 SSH 目录");
                     }
+                    let color = ui.visuals().text_color();
+                    Icon::Upload.paint(ui, rect.left_center() + Vec2::new(12., 0.), 16., color);
+                    Icon::ChevronDown.paint(
+                        ui,
+                        rect.right_center() - Vec2::new(11., 0.),
+                        14.,
+                        color,
+                    );
                 });
-                let rect = upload.response.rect;
-                let color = ui.visuals().text_color();
-                Icon::Upload.paint(ui, rect.left_center() + Vec2::new(12., 0.), 16., color);
-                Icon::ChevronDown.paint(ui, rect.right_center() - Vec2::new(11., 0.), 14., color);
-            });
-            if ui
-                .add_enabled(!busy, egui::Button::new("新建目录"))
-                .clicked()
+            }
+            if !tree
+                && ui
+                    .add_enabled(!busy, egui::Button::new("新建目录"))
+                    .clicked()
             {
                 self.actions.push(Action::NewDirectory(id));
             }
-            if ui.button("SSH 目录").clicked() {
+            if sync_directory || (!tree && ui.button("SSH 目录").clicked()) {
                 if let Some(path) = tab.terminal.directory() {
-                    requested = Some(Operation::List(path.into()));
+                    requested = Some(Operation::Locate(path.into()));
                 } else if tab.terminal.term.mode().contains(TermMode::ALT_SCREEN) {
                     self.notice = "请先退出全屏程序，再同步 Shell 目录".into();
                 } else {
@@ -1821,8 +1729,9 @@ impl App {
                 }
             }
         });
-        if !tab.transfer.is_empty() {
-            ui.label(RichText::new(&tab.transfer).small());
+        if !tree && !tab.transfer.is_empty() {
+            ui.add(egui::Label::new(RichText::new(&tab.transfer).small()).truncate())
+                .on_hover_text(&tab.transfer);
         }
         let star = ui
             .horizontal(|ui| {
@@ -1842,8 +1751,39 @@ impl App {
                         .clicked()
                         || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                     {
-                        requested = Some(Operation::List(tab.path_input.clone()));
+                        requested = Some(Operation::Locate(tab.path_input.clone()));
                         tab.path_editing = false;
+                    }
+                } else if tree {
+                    let size = Vec2::new(
+                        path_width + control.x + ui.spacing().item_spacing.x,
+                        control.y,
+                    );
+                    let (rect, path) = ui.allocate_exact_size(size, egui::Sense::click());
+                    ui.painter().rect_filled(rect, 5., palette.terminal);
+                    let inner = rect.shrink2(Vec2::new(7., 0.));
+                    let label = ui.painter().layout_no_wrap(
+                        tab.path.clone(),
+                        egui::FontId::monospace(12.),
+                        palette.ink,
+                    );
+                    let offset = Vec2::new(
+                        (inner.width() - label.size().x).min(0.),
+                        -label.size().y / 2.,
+                    );
+                    ui.painter().with_clip_rect(inner).galley(
+                        inner.left_center() + offset,
+                        label,
+                        palette.ink,
+                    );
+                    if path
+                        .on_hover_cursor(egui::CursorIcon::Text)
+                        .on_hover_text(format!("{}\n点击编辑路径 Ctrl+L", tab.path))
+                        .clicked()
+                    {
+                        tab.path_input = tab.path.clone();
+                        tab.path_editing = true;
+                        ui.memory_mut(|m| m.request_focus(path_id));
                     }
                 } else {
                     egui::ScrollArea::horizontal()
@@ -1910,9 +1850,14 @@ impl App {
         {
             ui.memory_mut(|m| m.close_popup());
             tab.path_editing = false;
-            requested = Some(Operation::List(path));
+            requested = Some(Operation::Locate(path));
         }
         ui.horizontal(|ui| {
+            if tree {
+                ui.spacing_mut().interact_size.y = 22.;
+                ui.spacing_mut().button_padding = Vec2::new(2., 3.);
+                ui.spacing_mut().item_spacing.x = 3.;
+            }
             if ui
                 .add_enabled(
                     !busy && tab.history_index > 0,
@@ -1940,6 +1885,9 @@ impl App {
             if ui.add(Icon::Up.button("上一级 Alt+↑")).clicked() || up {
                 requested = Some(Operation::List(files::parent(&tab.path)));
             }
+            if tree && ui.add(Icon::Home.button("主目录")).clicked() {
+                requested = Some(Operation::Locate(".".into()));
+            }
             if ui.add(Icon::Refresh.button("刷新 F5")).clicked() || refresh {
                 requested = Some(Operation::List(tab.path.clone()));
             }
@@ -1961,133 +1909,205 @@ impl App {
                 }
             });
         });
-        ui.spacing_mut().item_spacing = list_spacing;
-        ui.spacing_mut().button_padding.x = 9.0;
-        let entries = tab.entries.clone();
+        ui.spacing_mut().item_spacing = if tree {
+            Vec2::new(2., 0.)
+        } else {
+            list_spacing
+        };
+        ui.spacing_mut().button_padding.x = if tree { 3. } else { 9. };
+        if tree {
+            ui.spacing_mut().interact_size.y = sidebar::ROW;
+            ui.add_space(4.);
+            ui.separator();
+        }
         let destination = tab.path.clone();
-        egui::ScrollArea::vertical()
-            .id_salt(("files", id))
-            .show(ui, |ui| {
-                for entry in entries {
-                    // Lay out the controls first so a long name cannot push download out of view.
-                    let row_size = Vec2::new(ui.available_width(), ui.spacing().interact_size.y);
-                    ui.allocate_ui_with_layout(
-                        row_size,
-                        egui::Layout::right_to_left(egui::Align::Center),
-                        |ui| {
-                            if let Some(drag) = &self.drag {
-                                let (rect, response) = ui
-                                    .allocate_exact_size(Vec2::new(20., 22.), egui::Sense::drag());
-                                Icon::Grip.paint(ui, rect.center(), 16., ui.visuals().text_color());
-                                let response = response
-                                    .on_hover_cursor(egui::CursorIcon::Grab)
-                                    .on_hover_text("按住并拖到桌面或资源管理器");
-                                if response.drag_started()
-                                    && let Err(e) = drag.start(auth.clone(), entry.path.clone())
-                                {
-                                    self.notice = format!("{e:#}");
-                                }
+        let mut toggle = None;
+        let mut select_file = None;
+        let mut scroll = egui::ScrollArea::vertical().id_salt(("files", id));
+        if tree {
+            scroll = scroll
+                .auto_shrink([false, false])
+                .max_height(ui.available_height() - 30.);
+        }
+        let entries = tab.tree.rows(&tab.path, tree);
+        let row_height = ui.spacing().interact_size.y;
+        scroll.show_rows(ui, row_height, entries.len(), |ui, visible| {
+            if entries.is_empty() && !busy {
+                ui.weak("空目录");
+            }
+            let row_size = Vec2::new(ui.available_width(), row_height);
+            if tree && tab.tree.reveal {
+                let index = entries
+                    .iter()
+                    .position(|(entry, _)| entry.path == tab.path)
+                    .unwrap_or(0);
+                let y = (index as f32 - visible.start as f32) * row_height;
+                let top = ui.max_rect().min + Vec2::new(0., y);
+                ui.scroll_to_rect(egui::Rect::from_min_size(top, row_size), None);
+            }
+            for &(entry, depth) in &entries[visible] {
+                // Lay out the controls first so a long name cannot push download out of view.
+                ui.allocate_ui_with_layout(
+                    row_size,
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        if let Some(drag) = &self.drag {
+                            let (rect, response) =
+                                ui.allocate_exact_size(Vec2::new(20., 22.), egui::Sense::drag());
+                            Icon::Grip.paint(ui, rect.center(), 16., ui.visuals().text_color());
+                            let response = response
+                                .on_hover_cursor(egui::CursorIcon::Grab)
+                                .on_hover_text("按住并拖到桌面或资源管理器");
+                            if response.drag_started()
+                                && let Err(e) = drag.start(auth.clone(), entry.path.clone())
+                            {
+                                self.notice = format!("{e:#}");
                             }
-                            let download = ui
-                                .add(Icon::Download.button(if entry.directory {
-                                    "下载整个目录"
-                                } else {
-                                    "下载文件"
-                                }))
-                                .on_hover_cursor(egui::CursorIcon::PointingHand);
-                            if download.hovered() {
-                                ui.painter().rect_stroke(
-                                    download.rect,
-                                    ui.visuals().widgets.hovered.corner_radius,
-                                    ui.visuals().selection.stroke,
-                                    egui::StrokeKind::Inside,
-                                );
+                        }
+                        let download = ui
+                            .add(Icon::Download.button(if entry.directory {
+                                "下载整个目录"
+                            } else {
+                                "下载文件"
+                            }))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if download.hovered() {
+                            ui.painter().rect_stroke(
+                                download.rect,
+                                ui.visuals().widgets.hovered.corner_radius,
+                                ui.visuals().selection.stroke,
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if download.clicked() {
+                            let path = if entry.directory {
+                                rfd::FileDialog::new()
+                                    .pick_folder()
+                                    .map(|p| p.join(&entry.name))
+                            } else {
+                                rfd::FileDialog::new()
+                                    .set_file_name(&entry.name)
+                                    .save_file()
+                            };
+                            if let Some(destination) = path {
+                                requested = Some(Operation::Download {
+                                    source: entry.path.clone(),
+                                    destination,
+                                });
                             }
-                            if download.clicked() {
-                                let path = if entry.directory {
-                                    rfd::FileDialog::new()
-                                        .pick_folder()
-                                        .map(|p| p.join(&entry.name))
+                        }
+                        if !tree && !entry.directory {
+                            ui.label(RichText::new(format!("{}", entry.size)).small().weak());
+                        }
+                        let response = if tree {
+                            let selected =
+                                tab.tree.selected.as_ref().unwrap_or(&tab.path) == &entry.path;
+                            let (label, clicked) = sidebar::file_label(
+                                ui,
+                                entry,
+                                depth,
+                                selected,
+                                tab.tree.expanded(&entry.path),
+                                palette,
+                            );
+                            if clicked {
+                                toggle = Some(entry.path.clone());
+                            }
+                            label
+                        } else {
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                let icon = if entry.symlink {
+                                    Icon::Link
+                                } else if entry.directory {
+                                    Icon::Folder
                                 } else {
-                                    rfd::FileDialog::new()
-                                        .set_file_name(&entry.name)
-                                        .save_file()
+                                    Icon::File
                                 };
-                                if let Some(destination) = path {
-                                    requested = Some(Operation::Download {
-                                        source: entry.path.clone(),
-                                        destination,
-                                    });
-                                }
-                            }
-                            if !entry.directory {
-                                ui.label(RichText::new(format!("{}", entry.size)).small().weak());
-                            }
-                            let response = ui
-                                .with_layout(
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        let icon = if entry.symlink {
-                                            Icon::Link
-                                        } else if entry.directory {
-                                            Icon::Folder
-                                        } else {
-                                            Icon::File
-                                        };
-                                        icon.with_text(ui, &entry.name, |ui, text| {
-                                            ui.add(
-                                                egui::Label::new(text)
-                                                    .sense(egui::Sense::click_and_drag()),
-                                            )
-                                        })
-                                    },
-                                )
-                                .inner;
-                            response.dnd_set_drag_payload(RemoteDrag {
-                                tab: id,
-                                path: entry.path.clone(),
-                                name: entry.name.clone(),
+                                icon.with_text(ui, &entry.name, |ui, text| {
+                                    ui.add(
+                                        egui::Label::new(text).sense(egui::Sense::click_and_drag()),
+                                    )
+                                })
+                            })
+                            .inner
+                        };
+                        response.dnd_set_drag_payload(RemoteDrag {
+                            tab: id,
+                            path: entry.path.clone(),
+                            name: entry.name.clone(),
+                        });
+                        if tree && response.clicked() && !entry.directory {
+                            select_file = Some(entry.path.clone());
+                        }
+                        if response.double_clicked()
+                            || (tree && entry.directory && response.clicked())
+                        {
+                            requested = Some(if entry.directory {
+                                Operation::List(entry.path.clone())
+                            } else {
+                                Operation::ReadText(entry.path.clone())
                             });
-                            if response.double_clicked() {
+                        }
+                        response.context_menu(|ui| {
+                            if ui
+                                .button(if entry.directory {
+                                    "打开目录"
+                                } else {
+                                    "编辑文本"
+                                })
+                                .clicked()
+                            {
                                 requested = Some(if entry.directory {
                                     Operation::List(entry.path.clone())
                                 } else {
                                     Operation::ReadText(entry.path.clone())
                                 });
+                                ui.close_menu();
                             }
-                            response.context_menu(|ui| {
-                                if ui
-                                    .button(if entry.directory {
-                                        "打开目录"
-                                    } else {
-                                        "编辑文本"
-                                    })
-                                    .clicked()
-                                {
-                                    requested = Some(if entry.directory {
-                                        Operation::List(entry.path.clone())
-                                    } else {
-                                        Operation::ReadText(entry.path.clone())
-                                    });
-                                    ui.close_menu();
-                                }
-                                if ui.button("复制路径").clicked() {
-                                    ui.ctx().copy_text(entry.path.clone());
-                                    ui.close_menu();
-                                }
-                                if ui.button("重命名").clicked() {
-                                    self.actions.push(Action::Rename(id, entry.path.clone()));
-                                    ui.close_menu();
-                                }
-                                if ui.button("删除…").clicked() {
-                                    self.actions.push(Action::Delete(id, entry.path.clone()));
-                                    ui.close_menu();
-                                }
-                            });
-                        },
-                    );
-                }
-            });
+                            if ui.button("复制路径").clicked() {
+                                ui.ctx().copy_text(entry.path.clone());
+                                ui.close_menu();
+                            }
+                            if entry.directory
+                                && (entry.path == tab.path
+                                    || tab
+                                        .path
+                                        .strip_prefix(&entry.path)
+                                        .is_some_and(|rest| rest.starts_with('/')))
+                            {
+                                return;
+                            }
+                            if ui.button("重命名").clicked() {
+                                self.actions.push(Action::Rename(id, entry.path.clone()));
+                                ui.close_menu();
+                            }
+                            if ui.button("删除…").clicked() {
+                                self.actions.push(Action::Delete(id, entry.path.clone()));
+                                ui.close_menu();
+                            }
+                        });
+                    },
+                );
+            }
+        });
+        if tree {
+            tab.tree.reveal = false;
+            if select_file.is_some() {
+                tab.tree.selected = select_file;
+            }
+            if let Some(path) = toggle {
+                requested = tab.tree.toggle(&path);
+            }
+            let info = if tab.transfer.is_empty() {
+                tab.tree
+                    .selected
+                    .as_deref()
+                    .unwrap_or("点箭头展开 · 点目录名定位")
+            } else {
+                &tab.transfer
+            };
+            sidebar::footer(ui, info, palette);
+        }
         if ui.rect_contains_pointer(area) {
             let dropped: Vec<_> = ui.input(|i| {
                 i.raw
@@ -2282,7 +2302,12 @@ impl App {
                 });
             });
             if confirm && let Some(tab) = self.tabs.get(id) {
-                match files::join(&tab.path, name) {
+                let parent = if source.is_empty() {
+                    tab.path.clone()
+                } else {
+                    files::parent(source)
+                };
+                match files::join(&parent, name) {
                     Ok(destination) => self.actions.push(Action::Files(
                         *id,
                         if source.is_empty() {

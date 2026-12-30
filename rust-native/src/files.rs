@@ -41,6 +41,10 @@ pub struct DragEntry {
 }
 pub enum Operation {
     List(String),
+    /// Jump to a path outside the visible tree, loading its accessible parents.
+    Locate(String),
+    /// Load a branch without changing the current directory or history.
+    Expand(String),
     Upload {
         sources: Vec<PathBuf>,
         destination: String,
@@ -68,7 +72,12 @@ pub enum Operation {
     DragManifest(String),
 }
 pub enum Outcome {
-    List(String, Vec<Entry>),
+    List {
+        path: String,
+        entries: Vec<Entry>,
+        parents: Vec<(String, Vec<Entry>)>,
+    },
+    Expanded(String, Vec<Entry>),
     Text(TextFile),
     Saved(TextFile),
     Manifest(Vec<DragEntry>),
@@ -161,6 +170,7 @@ fn open(auth: &Auth) -> Result<Client> {
 fn run(auth: &Auth, op: Operation, progress: &mut Progress) -> Result<Outcome> {
     progress.check()?;
     let sftp = open(auth)?;
+    let locate = matches!(op, Operation::Locate(_));
     match op {
         Operation::DragManifest(path) => {
             let name = path.rsplit('/').next().context("无效的拖放路径")?;
@@ -168,35 +178,35 @@ fn run(auth: &Auth, op: Operation, progress: &mut Progress) -> Result<Outcome> {
             manifest(&sftp, &path, name, &mut entries, progress, 0)?;
             Ok(Outcome::Manifest(entries))
         }
-        Operation::List(path) => {
+        Operation::List(path) | Operation::Locate(path) => {
             let actual = sftp
                 .realpath(Path::new(&path))?
                 .to_string_lossy()
                 .into_owned();
-            let mut entries = Vec::new();
-            for (path, stat) in sftp.readdir(Path::new(&actual))? {
-                let name = path
-                    .file_name()
-                    .context("无效的远端路径")?
-                    .to_string_lossy()
-                    .into_owned();
-                if name == "." || name == ".." {
-                    continue;
+            let entries = list_directory(&sftp, &actual)?;
+            // Populate the path to the destination on the same SFTP channel.
+            // Restricted accounts can enter home without being able to list its parents.
+            let mut parents = Vec::new();
+            if locate {
+                let mut ancestor = actual.clone();
+                while ancestor != "/" && parents.len() < 8 {
+                    progress.check()?;
+                    ancestor = parent(&ancestor);
+                    let Ok(children) = list_directory(&sftp, &ancestor) else {
+                        break;
+                    };
+                    parents.push((ancestor.clone(), children));
                 }
-                entries.push(Entry {
-                    name,
-                    path: path.to_string_lossy().replace('\\', "/"),
-                    directory: stat.is_dir(),
-                    symlink: stat.file_type().is_symlink(),
-                    size: stat.size.unwrap_or(0),
-                });
             }
-            entries.sort_by(|a, b| {
-                b.directory
-                    .cmp(&a.directory)
-                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            });
-            Ok(Outcome::List(actual, entries))
+            Ok(Outcome::List {
+                path: actual,
+                entries,
+                parents,
+            })
+        }
+        Operation::Expand(path) => {
+            let entries = list_directory(&sftp, &path)?;
+            Ok(Outcome::Expanded(path, entries))
         }
         Operation::Upload {
             sources,
@@ -276,6 +286,33 @@ fn run(auth: &Auth, op: Operation, progress: &mut Progress) -> Result<Outcome> {
         }
     }
 }
+fn list_directory(sftp: &Sftp, actual: &str) -> Result<Vec<Entry>> {
+    let mut entries = Vec::new();
+    for (path, stat) in sftp.readdir(Path::new(actual))? {
+        let name = path
+            .file_name()
+            .context("无效的远端路径")?
+            .to_string_lossy()
+            .into_owned();
+        if name == "." || name == ".." {
+            continue;
+        }
+        entries.push(Entry {
+            name,
+            path: path.to_string_lossy().replace('\\', "/"),
+            directory: stat.is_dir(),
+            symlink: stat.file_type().is_symlink(),
+            size: stat.size.unwrap_or(0),
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.directory
+            .cmp(&a.directory)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(entries)
+}
+
 pub fn join(parent: &str, name: &str) -> Result<String> {
     if name.is_empty() || [".", ".."].contains(&name) || name.contains(['/', '\\', '\0']) {
         bail!("文件名无效");
