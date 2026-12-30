@@ -719,10 +719,22 @@ button:disabled {
   background: none;
   padding: 1px 5px;
 }
+.file-row .download-one, .file-row .delete-one {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 22px;
+  padding: 3px;
+  flex-shrink: 0;
+}
 .file-row .download-one { margin-left: auto; }
+.file-row .download-one:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
 .file-row .delete-one { color: var(--danger); white-space: nowrap; font-size: 11px; }
 .file-row .delete-one:hover { background: var(--danger-bg); }
-.file-row .delete-one { display: inline-flex; align-items: center; justify-content: center; width: 23px; height: 22px; padding: 3px; flex-shrink: 0; }
 .delete-one svg, .vault-remove svg { width: 15px; height: 15px; }
 .file-row .local-drag { cursor: grab; }
 .file-row .local-drag:active { cursor: grabbing; }
