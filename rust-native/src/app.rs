@@ -1946,6 +1946,9 @@ impl App {
         let mut select_file = None;
         let mut scroll = egui::ScrollArea::vertical().id_salt(("files", id));
         if tree {
+            // The tree touches the header and footer rules. egui normally
+            // paints a few extra pixels outside a scroll area's viewport.
+            ui.visuals_mut().clip_rect_margin = 0.0;
             scroll = scroll
                 .auto_shrink([false, false])
                 .max_height(ui.available_height() - 30.);
@@ -2127,6 +2130,7 @@ impl App {
             } else {
                 &tab.transfer
             };
+            ui.add_space(1.);
             sidebar::footer(ui, info, palette);
         }
         if ui.rect_contains_pointer(area) {
