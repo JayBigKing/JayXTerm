@@ -197,10 +197,7 @@ pub fn primary(
     size: Vec2,
     icon: Option<Icon>,
 ) -> egui::Response {
-    let label = egui::RichText::new(text)
-        .size(13.0)
-        .color(p.on_accent)
-        .strong();
+    let label = crate::fonts::semibold(text).size(13.0).color(p.on_accent);
     ui.add_sized(size, |ui: &mut egui::Ui| {
         let add = |ui: &mut egui::Ui, label: egui::WidgetText| {
             ui.add(

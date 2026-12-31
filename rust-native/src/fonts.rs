@@ -2,6 +2,22 @@ use crate::config::Settings;
 use eframe::egui::{self, FontData, FontDefinitions, FontFamily};
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "macos")]
+pub mod pingfang;
+
+const MEDIUM: &str = "UI Medium";
+const SEMIBOLD: &str = "UI Semibold";
+
+pub fn medium(size: f32) -> egui::FontId {
+    egui::FontId::new(size, FontFamily::Name(MEDIUM.into()))
+}
+
+pub fn semibold(text: &str) -> egui::RichText {
+    egui::RichText::new(text)
+        .family(FontFamily::Name(SEMIBOLD.into()))
+        .strong()
+}
+
 // Only consider system paths for the current OS. A Windows drive path is
 // relative to the working directory on macOS and Linux.
 #[cfg(target_os = "macos")]
@@ -29,9 +45,11 @@ fn system_cjk(path: &str) -> Option<FontData> {
     let faces = ttf_parser::fonts_in_collection(&bytes).unwrap_or(1);
     let index = (0..faces).find(|&index| {
         ttf_parser::Face::parse(&bytes, index).is_ok_and(|face| {
-            "中文会话设置"
-                .chars()
-                .all(|ch| face.glyph_index(ch).is_some())
+            "中文会话设置".chars().all(|ch| {
+                face.glyph_index(ch)
+                    .and_then(|id| face.glyph_bounding_box(id))
+                    .is_some()
+            })
         })
     })?;
     let mut font = FontData::from_owned(bytes);
@@ -87,6 +105,12 @@ pub fn load(ctx: &egui::Context, settings: &Settings) {
             .get_mut(&FontFamily::Proportional)
             .unwrap()
             .insert(0, "ui-latin".into());
+    }
+    for weight in [MEDIUM, SEMIBOLD] {
+        let family = fonts.families[&FontFamily::Proportional].clone();
+        fonts
+            .families
+            .insert(FontFamily::Name(weight.into()), family);
     }
     ctx.set_fonts(fonts);
     ctx.set_visuals(egui::Visuals::dark());

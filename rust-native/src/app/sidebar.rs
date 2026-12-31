@@ -1,6 +1,6 @@
 use super::{Action, App, Session, Settings, theme};
-use crate::icons::Icon;
-use eframe::egui::{self, Color32, Rect, Sense, Ui, Vec2};
+use crate::{fonts, icons::Icon};
+use eframe::egui::{self, Color32, FontId, Rect, Sense, Ui, Vec2};
 use std::collections::{BTreeMap, BTreeSet};
 use theme::Palette;
 
@@ -214,7 +214,7 @@ impl App {
                         );
                         label.max.x -= 12.;
                     }
-                    text(ui, label, &session.name, 13., palette.ink);
+                    text(ui, label, &session.name, fonts::medium(13.), palette.ink);
                     let clicked = response.clicked() || open.clicked();
                     if clicked || response.hovered() || open.hovered() {
                         detail = Some(session);
@@ -403,7 +403,7 @@ impl<'a> SessionGroup<'a> {
             let mut label = rect;
             label.min.x += 41. + indent;
             label.max.x = count.left() - 4.;
-            text(ui, label, name, 12., palette.muted);
+            text(ui, label, name, fonts::medium(12.), palette.muted);
             if response.clicked() && !searching && !sidebar.collapsed.remove(&key) {
                 sidebar.collapsed.insert(key.clone());
             }
@@ -451,12 +451,8 @@ fn highlight(ui: &Ui, rect: Rect, selected: bool, hovered: bool, p: Palette) {
     }
 }
 
-pub(super) fn text(ui: &Ui, rect: Rect, value: &str, size: f32, color: Color32) {
-    let mut job = egui::text::LayoutJob::simple_singleline(
-        value.to_owned(),
-        egui::FontId::proportional(size),
-        color,
-    );
+pub(super) fn text(ui: &Ui, rect: Rect, value: &str, font: FontId, color: Color32) {
+    let mut job = egui::text::LayoutJob::simple_singleline(value.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
     let galley = ui.painter().layout_job(job);
     ui.painter_at(rect).galley(
@@ -474,7 +470,13 @@ pub(super) fn footer(ui: &mut Ui, value: &str, palette: Palette) {
         rect.top(),
         egui::Stroke::new(1.0_f32, palette.line),
     );
-    text(ui, rect.shrink(3.), value, 11., palette.muted);
+    text(
+        ui,
+        rect.shrink(3.),
+        value,
+        FontId::proportional(11.),
+        palette.muted,
+    );
     response.on_hover_text(value);
 }
 
@@ -526,6 +528,12 @@ pub(super) fn file_label(
     };
     icon.paint(ui, label.left_center() + Vec2::new(8., 0.), 16., color);
     label.min.x += 20.;
-    text(ui, label, &entry.name, 12., palette.ink);
+    text(
+        ui,
+        label,
+        &entry.name,
+        FontId::proportional(12.),
+        palette.ink,
+    );
     (response.on_hover_text(&entry.path), toggle)
 }

@@ -5,6 +5,7 @@ use crate::{
     config::{self, Bookmark, PasswordLabel, Session, Settings, Store},
     connection::{self, Auth, Connection},
     files::{self, Operation, Outcome, TextFile},
+    fonts,
     icons::Icon,
     terminal::Terminal,
     theme::{self, BUTTON_HEIGHT, FIELD_HEIGHT},
@@ -158,9 +159,9 @@ pub struct App {
     probe: Option<(u64, Session, Connection)>,
     vault_edit: Option<String>,
     vault_reveal: bool,
-    font_catalog: crate::fonts::Catalog,
+    font_catalog: fonts::Catalog,
     font_filter: String,
-    font_loader: Option<crossbeam_channel::Receiver<crate::fonts::Catalog>>,
+    font_loader: Option<crossbeam_channel::Receiver<fonts::Catalog>>,
 }
 type KeyGeneration = (String, PathBuf, Result<String, String>);
 impl App {
@@ -172,7 +173,9 @@ impl App {
         preview_dialog: Option<String>,
     ) -> Self {
         let preview_only = preview_only || preview_dialog.is_some();
-        crate::fonts::load(&cc.egui_ctx, &store.data.settings);
+        fonts::load(&cc.egui_ctx, &store.data.settings);
+        #[cfg(target_os = "macos")]
+        fonts::pingfang::install(&cc.egui_ctx);
         let drag = crate::drag::Service::new(drag_cache(&store), cc.egui_ctx.clone());
         let mut app = Self {
             store,
@@ -849,7 +852,7 @@ impl App {
                             }
                         }
                         self.store.data.settings = settings;
-                        crate::fonts::load(ctx, &self.store.data.settings);
+                        fonts::load(ctx, &self.store.data.settings);
                         self.drag = crate::drag::Service::new(drag_cache(&self.store), ctx.clone());
                         self.save();
                     }
@@ -962,7 +965,12 @@ impl App {
                         );
                         center.add_sized(
                             size,
-                            egui::Label::new(RichText::new(title).color(palette.muted)).truncate(),
+                            egui::Label::new(
+                                RichText::new(title)
+                                    .font(fonts::medium(13.))
+                                    .color(palette.muted),
+                            )
+                            .truncate(),
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1557,10 +1565,9 @@ impl App {
                 theme::text_line(
                     ui,
                     59.0,
-                    RichText::new("连接，开始工作。")
+                    fonts::semibold("连接，开始工作。")
                         .size(title_size)
                         .extra_letter_spacing(-1.0)
-                        .strong()
                         .color(palette.ink),
                 );
                 ui.add_space(14.0);
@@ -1665,7 +1672,7 @@ impl App {
                     palette.muted,
                 );
                 rect.max.x = protocol.left() - 5.;
-                sidebar::text(ui, rect, &tab.name, 12., palette.ink);
+                sidebar::text(ui, rect, &tab.name, fonts::medium(12.), palette.ink);
                 response.on_hover_text(&tab.name);
             }
             if !tree || !busy {
@@ -2372,7 +2379,7 @@ impl App {
                 );
                 ui.add_space(9.0);
             }
-            theme::text_line(ui, 32.5, RichText::new(title).size(23.0).strong());
+            theme::text_line(ui, 32.5, fonts::semibold(title).size(23.0));
             if !form.connect_only {
                 ui.add_space(9.0);
                 theme::text_line(
@@ -2734,7 +2741,7 @@ impl App {
             self.font_loader = Some(rx);
             let ctx = ctx.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(crate::fonts::scan());
+                let _ = tx.send(fonts::scan());
                 ctx.request_repaint();
             });
         }
@@ -2754,7 +2761,7 @@ impl App {
             let sides = egui::Margin::symmetric(26, 0);
             egui::Frame::new().inner_margin(sides).show(ui, |ui| {
                 ui.add_space(22.0);
-                theme::text_line(ui, 32.5, RichText::new("设置").size(23.0).strong());
+                theme::text_line(ui, 32.5, fonts::semibold("设置").size(23.0));
                 ui.add_space(8.0);
                 theme::text_line(ui, 19.0, RichText::new("配置你的工作空间与终端。").size(12.0).color(palette.muted));
                 ui.add_space(18.0);
@@ -2797,7 +2804,7 @@ impl App {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.add_space(22.0);
-                            theme::text_line(ui, 22.5, RichText::new(pages[self.settings_page]).strong().size(16.0));
+                            theme::text_line(ui, 22.5, fonts::semibold(pages[self.settings_page]).size(16.0));
                             ui.add_space(22.0);
                             ui.spacing_mut().item_spacing = Vec2::splat(8.0);
                             ui.spacing_mut().text_edit_width =
@@ -2870,7 +2877,7 @@ impl App {
                                 }
                                 ui.label("留空使用系统等宽字体和中文字体。");
                                 if ui.button("预览字体").clicked() {
-                                    crate::fonts::load(ctx, settings);
+                                    fonts::load(ctx, settings);
                                 }
                                 ui.monospace("JayXTerm 0123456789 · 中文字体预览");
                                 ui.add(
@@ -3002,7 +3009,7 @@ impl App {
         }
         if cancel {
             self.settings = None;
-            crate::fonts::load(ctx, &self.store.data.settings);
+            fonts::load(ctx, &self.store.data.settings);
         }
     }
     fn vault_dialog(&mut self, ctx: &egui::Context, wid: u64) {
