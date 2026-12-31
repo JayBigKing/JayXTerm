@@ -54,7 +54,13 @@ fn main() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let profile = out.ancestors().nth(3).unwrap();
+    // Cargo may use either build/<crate>-<hash>/out or build/<crate>/<hash>/out.
+    // The drag helper belongs beside the application in the profile directory.
+    let profile = out
+        .ancestors()
+        .find(|dir| dir.ends_with("build"))
+        .and_then(std::path::Path::parent)
+        .expect("Cargo OUT_DIR must be under the profile's build directory");
     std::fs::copy(
         out.join("jayxterm-drag.exe"),
         profile.join("jayxterm-drag.exe"),
