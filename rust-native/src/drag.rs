@@ -35,15 +35,12 @@ impl Service {
         if !cfg!(windows) {
             return None;
         }
-        let adjacent = std::env::current_exe()
+        let helper = std::env::current_exe()
             .ok()?
             .with_file_name("jayxterm-drag.exe");
-        let helper = [
-            adjacent,
-            PathBuf::from(".codex-cache/build/native/jayxterm-drag.exe"),
-        ]
-        .into_iter()
-        .find(|p| p.is_file())?;
+        if !helper.is_file() {
+            return None;
+        }
         let (jobs, rx) = bounded(1);
         let (notices, output) = bounded(16);
         let busy = Arc::new(AtomicBool::new(false));

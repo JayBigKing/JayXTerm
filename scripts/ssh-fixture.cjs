@@ -1,7 +1,7 @@
 const { Server, utils } = require("ssh2");
 const { generateKeyPairSync } = require("node:crypto");
 const path = require("node:path");
-function createFixture({ readline = false, publicKeys = [], allowPassword = true, debug } = {}) {
+function createFixture({ publicKeys = [], allowPassword = true, debug } = {}) {
   const sizes = [],
     inputs = [],
     streams = new Set();
@@ -52,20 +52,12 @@ function createFixture({ readline = false, publicKeys = [], allowPassword = true
         authenticated++;
         return c.on("session", (accept) => {
           const session = accept();
-          let size = { cols: 100, rows: 30 },
-            shell;
           session.on("pty", (accept, _reject, info) => {
-            size = { cols: info.cols, rows: info.rows };
-            sizes.push(size);
+            sizes.push({ cols: info.cols, rows: info.rows });
             accept();
           });
           session.on("window-change", (accept, _reject, info) => {
-            size = { cols: info.cols, rows: info.rows };
-            sizes.push(size);
-            if (shell?.stdin.writable)
-              shell.stdin.write(
-                JSON.stringify({ type: "resize", ...size }) + "\n",
-              );
+            sizes.push({ cols: info.cols, rows: info.rows });
             accept?.();
           });
           session.on("exec", (accept, reject, info) => {
@@ -87,35 +79,6 @@ function createFixture({ readline = false, publicKeys = [], allowPassword = true
               inputs.push(Buffer.from(data));
               inputRecords.push({ stream, data: Buffer.from(data) });
             });
-            if (readline) {
-              shell = require("node:child_process").spawn(
-                "python3",
-                [
-                  "-u",
-                  path.join(__dirname, "pty-fixture.py"),
-                  String(size.cols),
-                  String(size.rows),
-                ],
-                {
-                  env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
-                  stdio: ["pipe", "pipe", "inherit"],
-                },
-              );
-              shell.on("error", (e) => stream.end(e.message));
-              shell.stdout.on("data", (data) => stream.write(data));
-              stream.on("data", (data) => {
-                if (shell.stdin.writable)
-                  shell.stdin.write(
-                    JSON.stringify({
-                      type: "input",
-                      data: data.toString("base64"),
-                    }) + "\n",
-                  );
-              });
-              stream.on("close", () => shell.stdin.end());
-              shell.on("exit", () => stream.end());
-              return;
-            }
             stream.write(
               "\x1b[32mWelcome to JayXTerm\x1b[0m\r\nUbuntu 24.04 LTS · Internal Development Server\r\n\r\njay@dev-server:~$ ",
             );

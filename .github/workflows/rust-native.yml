@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/rust-native, main, MagnificoChen]
-    paths: ['Cargo.*', '.cargo/**', 'rust-native/**', 'native/**', 'scripts/rust*', 'scripts/ssh-fixture.cjs', '.github/workflows/rust-native.yml']
+    paths: ['Cargo.*', '.cargo/**', 'rust-native/**', 'native/**', 'assets/**', 'scripts/**', '.github/workflows/rust-native.yml']
   pull_request:
-    paths: ['Cargo.*', '.cargo/**', 'rust-native/**', 'native/**', 'scripts/rust*', 'scripts/ssh-fixture.cjs', '.github/workflows/rust-native.yml']
+    paths: ['Cargo.*', '.cargo/**', 'rust-native/**', 'native/**', 'assets/**', 'scripts/**', '.github/workflows/rust-native.yml']
 permissions:
   contents: read
 concurrency:
@@ -22,9 +22,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: Swatin/rust-cache@v2
+      - uses: actions/cache@v4
         with:
-          workspaces: '. -> .codex-cache/rust-target'
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            .codex-cache/rust-target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - uses: actions/cache@v4
         with:
           path: .codex-cache/toolchains
@@ -37,7 +41,8 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - run: npm ci --ignore-scripts
+      - name: Install local SSH test server
+        run: npm --prefix scripts ci --ignore-scripts
       - name: Verify packaged SSH, SFTP and native drag pipeline
         run: node scripts/rust-check.cjs .codex-cache/releases/JayXTerm-Rust-0.1.0-windows-x64/JayXTerm.exe
       - run: node scripts/native-drag-check.cjs .codex-cache/releases/JayXTerm-Rust-0.1.0-windows-x64/jayxterm-drag.exe
@@ -58,8 +63,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatin/rust-cache@v2
+      - uses: actions/cache@v4
         with:
-          workspaces: '. -> .codex-cache/rust-target'
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            .codex-cache/rust-target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --locked -p jayxterm-native
       - run: cargo build --locked -p jayxterm-native

@@ -2,7 +2,7 @@ const { spawn } = require("node:child_process");
 const readline = require("node:readline");
 const path = require("node:path");
 const assert = require("node:assert/strict");
-const executable = path.resolve(process.argv[2] || ".codex-cache/build/native/jayxterm-drag.exe");
+const executable = path.resolve(process.argv[2] || ".codex-cache/rust-target/debug/jayxterm-drag.exe");
 const child = spawn(executable, ["--pipe-pump-test"], { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
 const timer = setTimeout(() => child.kill(), 5000);
 let responsive = false;

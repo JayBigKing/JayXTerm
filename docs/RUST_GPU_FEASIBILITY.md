@@ -1,5 +1,7 @@
 # JayXTerm 技术栈与 Rust / GPU 渲染迁移可行性
 
+> 这份历史调研基于迁移前的 Electron 版。当前分支的实现和构建方式见 [Rust 原生版说明](../rust-native/README.md)。
+
 调研日期：2026-12-08。代码基线：`211777ee5947f241b79d836ccb872a4b09dbc107`，应用版本 `0.10.12`。已按本地工作规则同步 `origin/MagnificoChen` 和 `origin/main`。
 
 范围：源代码、锁定依赖、已有验证记录，以及 Alacritty、WezTerm、xterm.js、Electron、Tauri 的官方文档和源码。下文把代码事实、工程判断和待验证收益分开。本次没有修改运行逻辑、安装候选终端或进行性能对比；工期是规划估算，性能提升没有实测结论。

@@ -3,7 +3,8 @@ const { spawn, spawnSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 async function main() {
-  const executable = process.argv[2] || '.codex-cache/rust-target/debug/jayxterm-native.exe';
+  const binary = process.platform === 'win32' ? 'jayxterm-native.exe' : 'jayxterm-native';
+  const executable = process.argv[2] || path.join('.codex-cache', 'rust-target', 'debug', binary);
   const root = path.resolve('.codex-cache/native-qa', String(Date.now()));
   fs.mkdirSync(root, { recursive: true });
   const keys = spawnSync(path.resolve(executable), ['--qa-keys', '--profile', root], { stdio: 'inherit', windowsHide: true, timeout: 300000 });

@@ -1,105 +1,37 @@
 <img src="assets/jayxterm.png" alt="JayXTerm" width="72" height="72">
 
-# JayXTerm
+# JayXTerm Rust 原生版
 
-**Rust 原生版**：`feat/rust-native` 分支提供独立的 Rust / wgpu 桌面程序，Windows 便携包可直接运行。构建、功能迁移和兼容说明见 [原生版说明](rust-native/README.md)。下文介绍原 Electron 版本。
+JayXTerm 是一款 SSH / SFTP 桌面工作台，支持本地终端、多窗口、四分屏、文件传输和远程编辑。界面使用 egui 和 wgpu，终端基于 Alacritty 内核。
 
-JayXTerm 是面向 Windows 的开源 SSH / SFTP 工作台。可以在同一个窗口里维护多台服务器、查看日志、互传文件和编辑远程配置。应用默认采用软件渲染，打包后可直接在内网运行。
+`feat/rust-native` 分支只维护 Rust 原生应用。原 Electron 版保留在 [MagnificoChen 分支](https://github.com/JayBigKing/JayXTerm/tree/MagnificoChen)。
 
-[下载与发布版本](https://github.com/JayBigKing/JayXTerm/releases) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/JayBigKing/JayXTerm/issues)
+## 开始使用
 
-## 主要功能
+Windows 用户可以从 [原生版构建记录](https://github.com/JayBigKing/JayXTerm/actions/workflows/rust-native.yml) 下载成功构建的 `JayXTerm-Rust-Windows-x64` 产物。解压其中的便携包，保留同目录下的拖放助手和 DLL，双击 `JayXTerm.exe`。
 
-| 功能 | 能做什么 |
-| --- | --- |
-| SSH 终端 | 每窗口最多四分屏，多窗口共享会话列表。终端标签可在分屏间拖动、移到其他窗口，或复制为同目录的新连接。 |
-| 本地终端 | 在应用内打开本机 Shell。Windows 自动优先选择 Git Bash，其次是 CMD，也可选择已安装的 WSL 或 PowerShell。macOS 优先使用账户的登录 Shell。 |
-| 阅读与搜索 | 自动标记成功、错误、警告等日志关键词；从底栏搜索当前终端和滚动历史，支持匹配高亮、上一个 / 下一个及区分大小写。 |
-| 文件空间 | 每个分屏打开自己的 SSH 当前目录。支持上传、下载、删除，以及在分屏和窗口之间拖拽复制文件或目录。 |
-| 远程编辑器 | 双击文本文件，用独立的 Monaco 编辑窗口打开。支持代码高亮、查找替换、UTF-8 / GBK 和远端保存冲突提示。 |
-| 会话管理 | 密码 / SSH 密钥认证、生成或选择本机私钥、复制公钥、分组、搜索和测试连接。密码与私钥保护口令可在本机加密保存。支持导入 Xshell 备份和 OpenSSH 配置，也可导出 OpenSSH 配置。 |
-| 快捷密码 | 在设置中保存带描述的加密密码，按需显示、隐藏、编辑和删除；在密码框或 Shell 密码提示处选择描述填入。 |
-| 旧系统兼容 | 每条会话可独立切换 UTF-8、GBK / CP936 或 GB2312，状态栏的帮助菜单提供 Vim 编码说明。 |
+点击左侧搜索框旁的 **＋** 新建会话。首次连接成功后，左侧会显示当前服务器的文件树。点击竖向的「连接」标签可继续打开其他服务器。
 
-## 下载和开始使用
+已有会话可通过「工作台 → 导入会话」从旧版 `sessions.json` 迁移。原生版使用独立配置目录，旧版加密密码和私钥口令需要重新输入。
 
-1. 在 [GitHub Releases](https://github.com/JayBigKing/JayXTerm/releases) 查找 Windows x64 安装版、便携版和 Mac Apple Silicon DMG。运行打包后的 EXE 无需安装 Node.js。
-2. 点击「新建会话」，填写主机、端口和用户名，再选择「密码」或「SSH 密钥」认证。名称留空时会自动生成，例如 `192.168.1.10:2007 · root`。
-3. 点击「保存并连接」，或保存后双击会话。首次连接时核对服务器指纹，之后可用左栏浏览远程文件，或进入标题栏的「文件空间」并排操作。
-4. 需要迁移会话时，打开「工作台」，选择从 Xshell 或 OpenSSH 导入。确认预览后才写入会话库。
+## 从源码运行
 
-### 常用操作
+在仓库根目录执行命令。构建和运行应用只需原生工具链，具体环境要求见[构建说明](rust-native/README.md#从源码构建)。
 
-- **文件导航**　左侧远程文件栏和「文件空间」提供后退、前进、上一级、刷新。点击地址栏中的目录层级直接跳转，点击铅笔或在文件区域按 `Ctrl+L` 编辑完整路径，`Esc` 返回路径层级；文件区域内可用 `Alt+←/→`、`Alt+↑` 和 `F5`。访问历史按连接独立保存，移动标签到其他窗口时保留，重连后重新开始；刷新不增加历史，访问失败保留原目录。
-- **快速访问**　点击路径栏右侧的 ★ 打开主目录、根目录和收藏列表。点击导航栏的「固定」收藏当前目录。收藏旁的铅笔修改显示名称，叉号取消固定。收藏按保存的会话及服务器账户分别存储，重启后保留，并同步其他窗口。拖动左侧栏右边缘调整宽度，双击恢复默认宽度。
-- **本地终端**　点「工作台 → 本地终端」打开默认 Shell，默认快捷键为 `Ctrl+Shift+T`。点右侧箭头可以临时选择 Shell，或进入「默认 Shell」更改偏好和恢复自动选择。本地标签可拖到当前窗口的其他分屏。
-- **跨窗口移动标签**　打开「工作台 → 新窗口」，将已连接的 SSH 标签拖入目标窗口的终端分屏或空白欢迎页。移动保留终端内容、连接和文件导航；传输或目录刷新期间请等待操作完成后再移动。也可使用标签右键菜单移动。
-- **快捷键**　「设置 → 快捷键」可更改打开本地终端、新窗口、切换窗口和切换终端标签的快捷键。按「清空」并保存可取消该命令的快捷键。
-- **上传和下载**　把本地文件或目录拖入远程文件列表上传。在 Windows 上，直接拖动远程文件名或整行，可复制到桌面、资源管理器文件夹或其他 SSH 文件面板；也可按住行尾的六点拖拽手柄拖到本地。点击带底线的向下箭头可选择本地位置下载文件或整个目录。
-- **拖放取消与重试**　Windows 拖放尚未松键时可按 `Esc` 取消。传输或拖放目录扫描连续 30 秒没有远端响应时，会停止该次操作并提示重试；期间仍可使用终端和浏览文件，有持续进度的传输不会因总时长超过 30 秒而停止。
-- **文件列表与删除**　紧凑行距和分类图标区分文件夹、文本、代码、脚本、配置、图片及压缩包等类型。点击行尾垃圾桶图标，核对服务器和完整路径后确认删除。目录会递归删除，符号链接只删除链接本身；删除无法撤销。
-- **复制会话及路径**　右键终端标签，选择「复制会话及路径」，建立独立 SSH 连接并自动 `cd` 到原终端的当前目录，保留当前编码。若服务器无法提供目录，先按提示同步 SSH 当前目录，再复制。
-- **断线重连**　SSH 断开或连接出错时，标签显示红灯。右键选择「刷新终端」、点击「↻」或双击断开的标签或终端内容区，即可在原标签重连。重连会清空终端输出，保留分屏和当前编码。未保存密码时会提示输入。
-- **整体界面颜色**　在「设置」中选择颜色，标题栏、工具栏、文件面板、终端及远程编辑器都会适配；可预览、取消或恢复默认，保存后同步其他窗口。
-- **终端字体与编码**　「设置 → 终端」可搜索并选择本机的西文字体和中文字体，建议西文使用等宽字体。中文默认自动回退，也可单独指定，两者共用 8–48px 字号。字体仅作用于 Shell 连接窗口，支持预览、取消和跨窗口同步；安装新字体后可点「重新读取」刷新列表。新会话默认编码在此设置，已有连接的编码仍在底栏或会话配置中修改。
-- **关键词高亮**　将 Success / Passed / OK 标为绿色，Fail / Error / Fatal 标为红色，Warning / Timeout / Deprecated 标为黄色，Info / Debug 标为蓝色，支持中文结果词和大小写变体。匹配基于终端显示内容，保留复制和传输的原始文本；Vim 等全屏程序使用自身配色。日志级别参考 [RFC 5424](https://www.rfc-editor.org/rfc/rfc5424#section-6.2.1)。
-- **终端搜索**　点击底栏编码左侧的「搜索」，查找当前终端及已保留的滚动历史。点击箭头或按 Enter / Shift+Enter 跳转，Aa 切换大小写匹配，Esc 关闭。搜索会高亮匹配并滚动到结果，切换标签后搜索范围随当前终端切换。
-
-  关键词高亮和终端搜索在 `main` 默认开启，在 `jay_version` 默认关闭。「设置 → 终端」可分别调整。
-- **快捷密码本**　「设置 → 密码 → 新增密码」保存描述和密码，例如「虚拟机1」。列表默认遮盖密码，可显示、隐藏、编辑或用垃圾桶图标删除，修改即时保存。连接密码框可选择描述填入；检测到常见 Password / sudo / 中文密码提示时，会在 Shell 光标右侧显示候选，窗口边缘自动调整位置。使用 ↑/↓ 选择，Enter 或鼠标点选后填入并自动提交；Esc 关闭列表。底栏「密码本」也可主动打开并按描述筛选。快捷密码使用 Windows 系统安全存储加密，独立于自动记录的历史密码。
-- **终端剪贴板**　默认在鼠标选中文字并松开后自动复制，右下角短暂显示「已复制 N 字符」；按 Ctrl+V 将剪贴板中的文本粘贴到终端，纯图片不粘贴。「设置 → 终端」可分别关闭这两个功能，保存后同步所有窗口；关闭 Ctrl+V 粘贴后，该按键恢复远端程序的控制键行为。右键菜单始终提供复制、粘贴和全选。
-- **预测输入回显**　「设置 → 终端」默认开启。支持括号粘贴模式的 Shell 中，当前输入确认至少两个字符的远端回显后，后续普通 ASCII 字符会先在本地显示，同时逐键发送。服务器返回后以真实输出替换预览，不写入本地虚构历史。Tab、方向键、退格、Enter、Ctrl+C、粘贴、中文、全屏程序和密码提示等情况停止预测；一秒没有确认也会清除预览。它改善高延迟网络的输入手感，命令执行和补全仍需等待服务器。
-- **会话迁移**　支持 Xshell 的 `.xts` 和 `.xsh`。可能重复的会话默认跳过，可在预览中选择更新已有或保留两条；更新仅修改名称和分组，保留原认证配置。OpenSSH 导入支持单个 `IdentityFile`（本机绝对路径或 `~/` 路径），私钥仍须存在于本机。导出包含别名、主机、端口、用户名及密钥会话的私钥路径，不包含密钥内容或口令，可通过 `ssh -F jayxterm-ssh.config 别名` 使用。
-- **密码和缓存**　Windows 上通过系统安全存储加密保存密码。密码历史默认关闭，可以在设置中开启。会话配置和密码保存在应用数据目录，缓存目录可在设置中更改。
-
-### 使用 SSH 密钥连接
-
-1. 在「新建会话」中填写平台给出的主机、端口和用户名，将「认证方式」切换为「SSH 密钥」。
-2. 已有密钥时点击「选择私钥」，选择 OpenSSH / PEM 私钥文件，不要选择 `.pub` 公钥。文件只被引用，不复制到应用配置目录。PuTTY 新版 PPK 等不兼容格式请先转换为 OpenSSH 格式。
-3. 没有密钥时点击「生成密钥」，选择 Ed25519 或 RSA 4096，填写可选备注和保护口令，选择保存位置。同目录会生成私钥和 `.pub` 公钥；已有文件不会被覆盖。Windows 会将新私钥的访问权限限定为当前用户，生成过程无需联网或额外安装工具。
-4. 点击「复制公钥」，粘贴到服务器或平台的 SSH 密钥页面。例如 Altare Sandbox 使用实例的「Settings → SSH」，也可添加团队密钥后在实例中选择。普通 Linux 服务器需要将公钥加入目标用户的 `~/.ssh/authorized_keys`。不要上传私钥。
-5. 加密私钥需要填写「私钥保护口令」。可以勾选「在此电脑加密保存保护口令」，否则每次连接时输入。编辑时留空保留已保存口令，取消勾选会移除；改选另一把私钥后需重新填写。保护口令不进入密码历史。
-6. 点击「测试连接」确认 SSH 和 SFTP，随后「保存并连接」。未加密的私钥无需填写密码。重连、复制会话和 SFTP 使用同一认证方式。删除会话不会删除私钥文件。
-
-生成的密钥使用标准 OpenSSH 格式，可用于本机 SSH 或 Git。Git 认证由运行 Git 的机器自行配置；在远程服务器中运行 Git 时，需要在那里配置相应私钥。JayXTerm 不会自动转发本机密钥，也不会修改 Git 或系统 SSH 配置。
-
-## 兼容范围
-
-- **客户端**　面向 Windows 10 / 11 x64。便携包当前未签名。Windows 资源管理器原生拖放和 Windows 显示缩放的验收进度见 [验证记录](VERIFICATION.md)。
-- **连接**　支持直接 SSH 密码或私钥认证及 SFTP。跳板机、SSH Agent 和 MFA 尚未支持。导入 OpenSSH 配置时，含 `Include` 或 `Match` 的配置需要先整理所需的 `Host` 段；多个 `IdentityFile` 或带变量的路径需要先简化为本次连接使用的一个本机路径。
-- **远程文件**　编辑器支持不超过 2 MiB 的 UTF-8 / GBK 文本。保存需要同目录创建文件及替换原文件的权限。递归传输可保留空目录，遇到符号链接或 Windows 文件名冲突时会报错。
-
-## 从源码构建
-
-需要 Node.js 22.12 或更新版本，以及 Visual Studio Build Tools 的「使用 C++ 的桌面开发」工作负载。在仓库根目录运行 PowerShell 命令。
+**Windows PowerShell**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/windows.ps1 install
-powershell -ExecutionPolicy Bypass -File scripts/windows.ps1 dev
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/rust.ps1 run
 ```
 
-运行测试并生成 Windows x64 安装包和便携版。
+**macOS / Linux**
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/windows.ps1 test
-powershell -ExecutionPolicy Bypass -File scripts/windows.ps1 smoke
-powershell -ExecutionPolicy Bypass -File scripts/windows.ps1 package
+```sh
+cargo run --locked -p jayxterm-native
 ```
 
-构建产物位于 `.codex-cache/releases/`。开发配置、测试数据和构建缓存也位于仓库的 `.codex-cache/`。安装依赖和首次构建需要联网。
+## 验证
 
-设置界面分为外观、终端、快捷键、文件与存储、密码。分类与字段布局在 `index.html`，载入、预览、保存和分类导航集中在 `src/settings-panel.js`；新增选项时扩展字段列表及 `src/app-settings.cjs` 的默认值与校验即可。字体枚举、搜索与列表交互在 `src/font-picker.js`，中文字体按字符范围载入的逻辑在 `src/terminal-fonts.js`。
+运行 `cargo test --locked -p jayxterm-native` 可执行单元测试。Windows 可使用 `scripts/rust.ps1 test` 初始化构建环境并测试。只有本地 SSH/SFTP 集成测试和 Windows 拖放检查会用到 Node.js，测试依赖单独放在 `scripts/` 下。
 
-## 自动测试与发版
-
-推送 `jay_version` 或主分支以及提交 Pull Request 时，GitHub Actions 会自动测试 Windows 和 macOS。
-
-发版时，在 [Actions 的构建页面](https://github.com/JayBigKing/JayXTerm/actions/workflows/windows.yml) 点击 **Run workflow**，选择要构建的分支（`main` 或 `jay_version`）。测试通过后，Actions 会根据该分支 `package.json` 的版本号创建标签和 Release，并上传 Windows x64 安装版、便携版、Mac Apple Silicon DMG 和 SHA-256 校验文件。两个分支共用仓库的版本标签，发版前请在 `package.json` 与 `package-lock.json` 中使用尚未发布的版本号。
-
-## 参与贡献
-
-欢迎提交 Issue 和 Pull Request。报告问题时请附上 JayXTerm 版本、Windows 版本和复现步骤，使用脱敏的连接信息或截图。
-
-## 许可证
-
-JayXTerm 源码采用 [MIT 许可证](LICENSE)。第三方依赖遵循各自的许可证。
+[使用指南](rust-native/README.md) · [验证记录](rust-native/VERIFICATION.md) · [许可证](LICENSE)

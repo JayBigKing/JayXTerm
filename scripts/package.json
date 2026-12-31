@@ -1,0 +1,7 @@
+{
+  "name": "jayxterm-native-tests",
+  "private": true,
+  "devDependencies": {
+    "ssh2": "1.17.0"
+  }
+}

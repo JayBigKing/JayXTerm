@@ -44,7 +44,7 @@ Windows 拖出：按住文件行末尾的六点拖拽手柄并拖到资源管理
 - 原生编辑器使用 egui 文本编辑和 syntect 高亮，与 Monaco 的语言服务、插件和所有编辑快捷键并不等价。文件限制为 2 MiB，不可无损转换为 GBK 的内容会拒绝保存。
 - 上传、下载、复制不跟随符号链接；删除链接只删除链接本身。Windows 不允许的名称、大小写冲突、递归超过 64 层会报错。远程覆盖要求服务器支持原子替换。
 - 文件任务使用独立 SSH 连接，服务器需要允许多个并发连接。网络请求超时为 30 秒；取消在当前网络请求结束或超时后生效。终端输入和渲染不等待文件任务。
-- macOS / Linux 保留原生构建支持，但本次没有在实机验证；Finder 原生文件拖出尚未移植，仍可使用下载按钮。Linux 需要可用的 Secret Service 保存凭据。
+- macOS 和 Linux 支持原生构建。Finder 原生文件拖出尚未移植，可以使用下载按钮。Linux 需要可用的 Secret Service 保存凭据。
 - macOS 界面的中文汉字和全角标点优先使用系统苹方简体，通过 Core Text 绘制。缺少字形时保留 egui 的字体回退。终端和代码编辑器使用独立的等宽字体设置。
 - 字体设置支持搜索本机字体、选择 TTF/OTF/TTC 文件和预览。不会把用户字体打包分发。显示缩放、不同输入法、Vim/tmux 的完整交互仍需要跨设备验收。
 - 不据此宣称已经获得某个性能提升比例。实际 GPU 后端写入配置目录的 `rendering.json`；本机验证使用 RTX 4070 / Vulkan。
@@ -67,14 +67,20 @@ macOS 可使用 `cargo build --locked -p jayxterm-native`，需要 Xcode Command
 
 ## 验证
 
-本机通过的检查和未验证范围见 [验证记录](VERIFICATION.md)。
+本机通过的检查和未验证范围见 [验证记录](VERIFICATION.md)。从仓库根目录运行以下命令。
+
+构建调试版后，可以使用 Node.js 启动本地 SSH/SFTP 测试服务器。测试依赖只安装在 `scripts/` 下，构建和运行原生应用均无需 npm。
+
+```sh
+npm --prefix scripts ci --ignore-scripts
+node scripts/rust-check.cjs
+```
+
+Windows 拖放和界面检查使用以下命令。
 
 ```powershell
-# Node 仅用于测试服务器，不是原生程序的运行依赖。
-npm ci --ignore-scripts
-node scripts/rust-check.cjs
-node scripts/native-drag-check.cjs .codex-cache/rust-target/debug/jayxterm-drag.exe
-node scripts/native-drag-pump-check.cjs .codex-cache/rust-target/debug/jayxterm-drag.exe
+node scripts/native-drag-check.cjs
+node scripts/native-drag-pump-check.cjs
 & ./.codex-cache/rust-target/debug/jayxterm-native.exe --profile .codex-cache/native-ui-qa --smoke-result .codex-cache/native-ui-qa/result.txt
 # 对打包后的 EXE 检查欢迎页、设置、会话窗口、四分屏与跨窗口移动
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/rust-ui-check.ps1
