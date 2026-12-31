@@ -162,6 +162,21 @@ pub fn text_line(ui: &mut egui::Ui, height: f32, text: egui::RichText) {
     );
 }
 
+/// Lay out the controls from the right before giving the label the remaining width.
+pub fn action_row(ui: &mut egui::Ui, label: &str, actions: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), ui.spacing().interact_size.y),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            actions(ui);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(label).truncate())
+                    .on_hover_text(label);
+            });
+        },
+    );
+}
+
 pub fn dialog_actions(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui)) {
     let size = Vec2::new(ui.available_width(), BUTTON_HEIGHT);
     ui.allocate_ui_with_layout(

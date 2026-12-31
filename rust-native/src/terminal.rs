@@ -350,6 +350,10 @@ impl Terminal {
                         self.matches.clear();
                         self.search(false, false);
                     }
+                    // Wrap the navigation controls together in a narrow split.
+                    if ui.available_size_before_wrap().x < 172.0 {
+                        ui.end_row();
+                    }
                     if ui.add(Icon::Up.button("上一个匹配")).clicked() {
                         self.search(true, true);
                     }
@@ -358,15 +362,13 @@ impl Terminal {
                     {
                         self.search(true, ui.input(|i| i.modifiers.shift));
                     }
-                    ui.label(format!(
-                        "{} / {}",
-                        if self.matches.is_empty() {
-                            0
-                        } else {
-                            self.match_index + 1
-                        },
-                        self.matches.len()
-                    ));
+                    let current = if self.matches.is_empty() {
+                        0
+                    } else {
+                        self.match_index + 1
+                    };
+                    let count = format!("{current} / {}", self.matches.len());
+                    ui.add(egui::Label::new(count).extend());
                     if ui.add(Icon::Close.button("关闭搜索")).clicked() {
                         self.search_open = false;
                         self.matches.clear();

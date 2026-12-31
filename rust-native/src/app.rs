@@ -1016,7 +1016,11 @@ impl App {
                         ui.spacing_mut().button_padding.x = 15.0;
                         ui.menu_button("工作台", |ui| {
                             ui.set_min_width(215.0);
-                            if ui.button("本地终端                 Ctrl+Shift+T").clicked()
+                            let shortcut =
+                                |key: &str| settings.shortcuts.get(key).map_or("", String::as_str);
+                            if ui
+                                .add(egui::Button::new("本地终端").shortcut_text(shortcut("local")))
+                                .clicked()
                                 && let Some(shell) = default_shell(&settings)
                             {
                                 self.actions.push(Action::Local(wid, shell));
@@ -1032,7 +1036,7 @@ impl App {
                             });
                             ui.separator();
                             if ui
-                                .button("新窗口                    Ctrl+Shift+N")
+                                .add(egui::Button::new("新窗口").shortcut_text(shortcut("window")))
                                 .clicked()
                             {
                                 self.actions.push(Action::NewWindow);
@@ -1283,16 +1287,22 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for id in &tab_ids {
                         let tab = &self.tabs[id];
-                        let title = ui.painter().layout_no_wrap(
+                        let mut title = egui::text::LayoutJob::simple_singleline(
                             tab.name.clone(),
                             egui::FontId::proportional(12.0),
                             palette.ink,
                         );
-                        let width = (title.size().x + 58.0).clamp(80.0, 220.0);
+                        let max_width = area.width().clamp(80.0, 220.0);
+                        title.wrap = egui::text::TextWrapping::truncate_at_width(max_width - 58.0);
+                        let title = ui.painter().layout_job(title);
+                        let width = (title.size().x + 58.0).clamp(80.0, max_width);
                         let (rect, response) = ui.allocate_exact_size(
                             Vec2::new(width, tab_height),
                             egui::Sense::click_and_drag(),
                         );
+                        if title.elided {
+                            response.clone().on_hover_text(&tab.name);
+                        }
                         let selected = active == Some(*id);
                         ui.painter().rect_filled(
                             rect,
@@ -1396,8 +1406,7 @@ impl App {
                     && !tab.status.starts_with("连接")
                     && !tab.status.starts_with("启动")
                 {
-                    ui.horizontal(|ui| {
-                        ui.label(&tab.status);
+                    theme::action_row(ui, &tab.status, |ui| {
                         if ui.add(Icon::Refresh.text_button("重连")).clicked() {
                             self.actions.push(Action::Reconnect(id));
                         }
@@ -2446,6 +2455,7 @@ impl App {
                                 );
                             });
                         });
+                        ui.add_space(14.0);
                         let half_width = (ui.available_width() - gap) / 2.0;
                         ui.horizontal_top(|ui| {
                             ui.vertical(|ui| {
@@ -2582,7 +2592,7 @@ impl App {
                         });
                     }
                     if !form.connect_only {
-                        ui.add_space(44.0);
+                        ui.add_space(14.0);
                         label(ui, "终端编码");
                         egui::ComboBox::from_id_salt("session-encoding")
                             .width(ui.available_width())
@@ -3004,22 +3014,27 @@ impl App {
         egui::Window::new("快捷密码本")
             .open(&mut open)
             .default_width(430.0)
+            .min_width(340.0)
+            .vscroll(true)
             .show(ctx, |ui| {
-                for password in &self.store.data.passwords {
-                    ui.horizontal(|ui| {
-                        ui.label(&password.label);
-                        ui.label("••••••••");
-                        if ui.small_button("填入终端").clicked() {
-                            fill = Some(password.id.clone());
-                        }
-                        if ui.small_button("编辑 / 显示").clicked() {
-                            edit = Some(password.clone());
-                        }
-                        if ui.small_button("删除").clicked() {
-                            remove = Some(password.id.clone());
-                        }
-                    });
-                }
+                ui.scope(|ui| {
+                    ui.spacing_mut().button_padding.x = 6.0;
+                    ui.spacing_mut().interact_size.y = 24.0;
+                    for password in &self.store.data.passwords {
+                        theme::action_row(ui, &password.label, |ui| {
+                            if ui.small_button("删除").clicked() {
+                                remove = Some(password.id.clone());
+                            }
+                            if ui.small_button("编辑 / 显示").clicked() {
+                                edit = Some(password.clone());
+                            }
+                            if ui.small_button("填入终端").clicked() {
+                                fill = Some(password.id.clone());
+                            }
+                            ui.label("••••••••");
+                        });
+                    }
+                });
                 ui.separator();
                 ui.label("描述");
                 ui.add(theme::session_field(ui, &mut self.password_label));
@@ -3116,22 +3131,18 @@ impl App {
             }
         }
         egui::TopBottomPanel::top("editor-tools").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(format!(
-                    "{}{}",
-                    if editor.saved != editor.file.text {
-                        "● "
-                    } else {
-                        ""
-                    },
-                    editor.file.path
-                ));
-                if ui
-                    .add_enabled(!busy, egui::Button::new("保存 Ctrl+S"))
-                    .clicked()
-                {
-                    self.actions.push(Action::EditorSave(id, false));
-                }
+            let title = if editor.saved != editor.file.text {
+                format!("● {}", editor.file.path)
+            } else {
+                editor.file.path.clone()
+            };
+            let mut actions = |ui: &mut egui::Ui| {
+                egui::ComboBox::from_id_salt("editor-encoding")
+                    .selected_text(&editor.file.encoding)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut editor.file.encoding, "utf-8".into(), "UTF-8");
+                        ui.selectable_value(&mut editor.file.encoding, "gbk".into(), "GBK");
+                    });
                 if ui
                     .add_enabled(!busy, egui::Button::new("重新加载"))
                     .clicked()
@@ -3143,15 +3154,22 @@ impl App {
                             "有未保存修改；请先保存，或在冲突提示中明确选择重新加载".into();
                     }
                 }
-                egui::ComboBox::from_id_salt("editor-encoding")
-                    .selected_text(&editor.file.encoding)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut editor.file.encoding, "utf-8".into(), "UTF-8");
-                        ui.selectable_value(&mut editor.file.encoding, "gbk".into(), "GBK");
-                    });
-            });
-            ui.horizontal(|ui| {
-                ui.label("查找");
+                if ui
+                    .add_enabled(!busy, egui::Button::new("保存 Ctrl+S"))
+                    .clicked()
+                {
+                    self.actions.push(Action::EditorSave(id, false));
+                }
+            };
+            if ui.available_width() < 420.0 {
+                ui.add(egui::Label::new(&title).truncate())
+                    .on_hover_text(&title);
+                ui.horizontal_wrapped(&mut actions);
+            } else {
+                theme::action_row(ui, &title, actions);
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.add(egui::Label::new("查找").extend());
                 let search = ui.add(
                     theme::singleline(ui, &mut editor.search, 13.0, BUTTON_HEIGHT, 13)
                         .desired_width(124.0),
@@ -3186,7 +3204,10 @@ impl App {
                         }
                     }
                 }
-                ui.label("替换");
+                if ui.available_size_before_wrap().x < 280.0 {
+                    ui.end_row();
+                }
+                ui.add(egui::Label::new("替换").extend());
                 ui.add(
                     theme::singleline(ui, &mut editor.replacement, 13.0, BUTTON_HEIGHT, 13)
                         .desired_width(124.0),
@@ -3201,17 +3222,15 @@ impl App {
                         .replace(&editor.search, &editor.replacement);
                 }
                 if !editor.search.is_empty() {
-                    ui.label(format!(
-                        "{} 处",
-                        editor.file.text.matches(&editor.search).count()
-                    ));
+                    let count = editor.file.text.matches(&editor.search).count();
+                    ui.add(egui::Label::new(format!("{count} 处")).extend());
                 }
             });
             if !editor.status.is_empty() {
                 ui.label(&editor.status);
             }
             if editor.status.contains("保存冲突") {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button("放弃本地修改并重新加载").clicked() {
                         self.actions.push(Action::EditorReload(id));
                     }

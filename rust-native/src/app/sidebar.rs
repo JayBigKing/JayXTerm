@@ -457,11 +457,9 @@ pub(super) fn text(ui: &Ui, rect: Rect, value: &str, size: f32, color: Color32) 
         egui::FontId::proportional(size),
         color,
     );
-    job.wrap.max_width = rect.width();
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
     let galley = ui.painter().layout_job(job);
-    ui.painter().galley(
+    ui.painter_at(rect).galley(
         rect.left_center() - Vec2::new(0., galley.size().y / 2.),
         galley,
         color,
