@@ -114,7 +114,7 @@ impl App {
                     ..egui::Margin::ZERO
                 };
                 let field = theme::singleline(ui, &mut sidebar.filter, 12., 31., padding)
-                    .hint_text("搜索连接");
+                    .hint_text(egui::RichText::new("搜索连接").color(palette.muted));
                 let search = ui.add_sized([width, 31.], field);
                 // TextEdit returns the inner text rect. Keep the lens in the left padding.
                 let lens = search.rect.left_center() - Vec2::new(5. + 8., 0.);
@@ -174,7 +174,15 @@ impl App {
                 } else {
                     "没有匹配的连接"
                 };
-                ui.weak(message);
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(10, 25))
+                    .show(ui, |ui| {
+                        theme::text_line(
+                            ui,
+                            20.,
+                            egui::RichText::new(message).small().color(palette.muted),
+                        );
+                    });
             }
             groups.show(
                 ui,

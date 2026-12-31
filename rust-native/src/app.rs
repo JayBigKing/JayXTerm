@@ -1240,7 +1240,12 @@ impl App {
                         ui.separator();
                         ui.scope(|ui| {
                             ui.set_max_width((ui.available_width() - 230.0).max(40.0));
-                            let message = RichText::new(&self.notice).color(Color32::LIGHT_YELLOW);
+                            let color = if palette.light {
+                                Color32::from_rgb(131, 73, 6)
+                            } else {
+                                Color32::LIGHT_YELLOW
+                            };
+                            let message = RichText::new(&self.notice).color(color);
                             ui.add(egui::Label::new(message).truncate())
                                 .on_hover_text(&self.notice);
                         });
@@ -2433,12 +2438,13 @@ impl App {
                         );
                         ui.add_space(7.0);
                     };
+                    let hint = |text: &str| RichText::new(text).color(palette.muted);
                     let s = &mut form.session;
                     if !form.connect_only {
                         label(ui, "会话名称（选填）");
                         ui.add(
                             theme::session_field(ui, &mut s.name)
-                                .hint_text("留空则使用主机:端口 · 用户名"),
+                                .hint_text(hint("留空则使用主机:端口 · 用户名")),
                         );
                         ui.add_space(14.0);
                         let port_width = 90.0;
@@ -2449,7 +2455,8 @@ impl App {
                                 ui.set_width(host_width);
                                 label(ui, "主机地址");
                                 ui.add(
-                                    theme::session_field(ui, &mut s.host).hint_text("192.168.1.10"),
+                                    theme::session_field(ui, &mut s.host)
+                                        .hint_text(hint("192.168.1.10")),
                                 );
                             });
                             ui.vertical(|ui| {
@@ -2475,7 +2482,7 @@ impl App {
                                 label(ui, "分组");
                                 ui.add(
                                     theme::session_field(ui, &mut s.group)
-                                        .hint_text("例如：开发环境"),
+                                        .hint_text(hint("例如：开发环境/应用服务")),
                                 );
                             });
                         });
@@ -2559,7 +2566,7 @@ impl App {
                         ui.add(
                             theme::session_field(ui, &mut form.password)
                                 .password(!form.show_password)
-                                .hint_text("编辑时留空保留已保存的凭据"),
+                                .hint_text(hint("编辑时留空保留已保存的凭据")),
                         );
                         ui.add_space(14.0);
                         label(ui, "历史密码");
@@ -2780,17 +2787,18 @@ impl App {
                     ui.spacing_mut().button_padding = Vec2::new(12.0, 6.0);
                     for (index, label) in pages.iter().enumerate() {
                         let selected = self.settings_page == index;
-                        let text = RichText::new(*label).color(if selected { palette.accent } else { palette.ink });
-                        ui.horizontal(|ui| {
-                            ui.add_space(12.0);
-                            if ui.add(egui::Button::new(text)
-                                .min_size(Vec2::new(125.0, 34.5))
-                                .selected(selected)
-                                .corner_radius(6)
-                                .stroke(egui::Stroke::NONE)).clicked() {
-                                self.settings_page = index;
-                            }
-                        });
+                        let color = if selected { palette.accent } else { palette.ink };
+                        let button = egui::Button::new(RichText::new(*label).color(color))
+                            .min_size(Vec2::new(125.0, 34.5))
+                            .selected(selected)
+                            .corner_radius(6)
+                            .stroke(egui::Stroke::NONE);
+                        let item = egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(12, 0))
+                            .show(ui, |ui| ui.add(button));
+                        if item.inner.clicked() {
+                            self.settings_page = index;
+                        }
                     }
                 });
                 ui.add(egui::Separator::default().vertical().spacing(1.0));
@@ -2938,21 +2946,26 @@ impl App {
                                 });
                             }
                             if self.settings_page == 2 {
-                                for (name, label) in [
-                                    ("local", "打开本地终端"),
-                                    ("window", "新窗口"),
-                                    ("search", "终端查找"),
-                                    ("next_tab", "下一个标签"),
-                                    ("previous_tab", "上一个标签"),
-                                    ("next_window", "下一个窗口"),
-                                ] {
-                                    ui.horizontal(|ui| {
+                                let fields = egui::Grid::new("shortcut-fields")
+                                    .num_columns(2)
+                                    .spacing([14.0, 4.0]);
+                                fields.show(ui, |ui| {
+                                    for (name, label) in [
+                                        ("local", "打开本地终端"),
+                                        ("window", "新窗口"),
+                                        ("search", "终端查找"),
+                                        ("next_tab", "下一个标签"),
+                                        ("previous_tab", "上一个标签"),
+                                        ("next_window", "下一个窗口"),
+                                    ] {
                                         ui.label(label);
                                         let value = settings.shortcuts.entry(name.into()).or_default();
                                         ui.add(theme::field(ui, value));
-                                    });
-                                }
-                                ui.label("快捷键支持 Ctrl、Alt、Shift、Tab 和方向键，例如 Ctrl+Shift+T。留空禁用。");
+                                        ui.end_row();
+                                    }
+                                });
+                                let help = "快捷键支持 Ctrl、Alt、Shift、Tab 和方向键，例如 Ctrl+Shift+T。留空禁用。";
+                                ui.label(RichText::new(help).size(12.0).color(palette.muted));
                             }
                             if self.settings_page == 3 {
                                 ui.label("拖放缓存目录（留空使用配置目录下的 drag-cache）");
