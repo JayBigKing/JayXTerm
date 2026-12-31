@@ -2274,16 +2274,22 @@ impl App {
             let mut cancel = false;
             egui::Window::new("导入预览")
                 .default_width(580.0)
+                .default_height(510.0)
                 .show(ctx, |ui| {
                     ui.label("旧版加密密码需要重新输入；不会覆盖旧版配置。");
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("主机 / 端口 / 用户重复时：");
                         ui.selectable_value(&mut self.import_duplicates, 0, "跳过");
                         ui.selectable_value(&mut self.import_duplicates, 1, "更新名称与分组");
                         ui.selectable_value(&mut self.import_duplicates, 2, "保留两条");
                     });
+                    // egui caps the window body at the screen height minus the
+                    // title bar. Reserve the frame and actions before the list.
+                    let footer = BUTTON_HEIGHT + ui.spacing().item_spacing.y;
+                    let frame = egui::Frame::window(ui.style()).total_margin().sum().y;
+                    let list_height = ui.available_height() - frame - footer;
                     egui::ScrollArea::vertical()
-                        .max_height(350.0)
+                        .max_height(list_height.clamp(64.0, 350.0))
                         .show(ui, |ui| {
                             for s in sessions.iter() {
                                 ui.label(format!(
