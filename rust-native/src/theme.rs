@@ -9,6 +9,7 @@ pub struct Palette {
     pub line: Color32,
     pub ink: Color32,
     pub muted: Color32,
+    pub success: Color32,
     pub hover: Color32,
     pub accent: Color32,
     pub on_accent: Color32,
@@ -40,6 +41,11 @@ impl Palette {
                 Color32::from_rgb(84, 99, 118)
             } else {
                 Color32::from_rgb(186, 198, 212)
+            },
+            success: if light {
+                Color32::from_rgb(23, 101, 71)
+            } else {
+                Color32::from_rgb(160, 218, 193)
             },
             accent: if light {
                 Color32::from_rgb(43, 88, 155)
@@ -90,6 +96,13 @@ pub fn apply(ctx: &egui::Context, rgb: [u8; 3]) -> Palette {
     visuals.extreme_bg_color = p.surface;
     visuals.faint_bg_color = p.surface;
     visuals.override_text_color = Some(p.ink);
+    if p.light {
+        visuals.warn_fg_color = Color32::from_rgb(128, 82, 7);
+        visuals.error_fg_color = Color32::from_rgb(165, 29, 50);
+    } else {
+        visuals.warn_fg_color = Color32::from_rgb(235, 206, 156);
+        visuals.error_fg_color = Color32::from_rgb(255, 183, 191);
+    }
     visuals.window_corner_radius = egui::CornerRadius::same(10);
     visuals.window_stroke = Stroke::new(1.0_f32, p.line);
     visuals.selection.bg_fill = p.hover;

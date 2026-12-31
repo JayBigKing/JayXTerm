@@ -259,11 +259,11 @@ pub fn probe(auth: Auth, ctx: egui::Context) -> Connection {
             result?;
             Ok(())
         })();
-        let message = result
-            .err()
-            .map(|e| format!("{e:#}"))
-            .unwrap_or_else(|| "SSH 认证与 SFTP 均成功".into());
-        let _ = send(&events, &ctx, Event::Closed(message));
+        let event = match result {
+            Ok(()) => Event::Connected { fingerprint: None },
+            Err(error) => Event::Closed(format!("{error:#}")),
+        };
+        let _ = send(&events, &ctx, event);
     });
     Connection {
         commands,

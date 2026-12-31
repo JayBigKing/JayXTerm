@@ -218,7 +218,7 @@ impl App {
                         ui.painter().circle_filled(
                             label.right_center() - Vec2::new(5., 0.),
                             3.,
-                            green(palette),
+                            palette.success,
                         );
                         label.max.x -= 12.;
                     }
@@ -295,7 +295,7 @@ impl Sidebar {
                 ui.painter().rect_filled(
                     Rect::from_min_size(rect.min, Vec2::new(2., rect.height())),
                     0.,
-                    green(palette),
+                    palette.success,
                 );
             }
             let color = if !enabled {
@@ -429,14 +429,6 @@ impl<'a> SessionGroup<'a> {
                 sidebar.selected = Some(session.id.clone());
             }
         }
-    }
-}
-
-pub(super) fn green(p: Palette) -> Color32 {
-    if p.light {
-        Color32::from_rgb(13, 128, 89)
-    } else {
-        Color32::from_rgb(141, 227, 191)
     }
 }
 

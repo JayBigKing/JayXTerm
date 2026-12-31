@@ -63,7 +63,12 @@ struct SessionForm {
     show_password: bool,
     workspace: u64,
     connect_only: bool,
-    error: String,
+    message: Option<(MessageKind, String)>,
+}
+enum MessageKind {
+    Pending,
+    Success,
+    Error,
 }
 struct Trust {
     tab: u64,
@@ -274,17 +279,24 @@ impl App {
                         previous,
                         answer,
                     }),
+                    connection::Event::Connected { .. } => {
+                        probe_result = Some((
+                            session.id.clone(),
+                            MessageKind::Success,
+                            "SSH 认证与 SFTP 均成功".into(),
+                        ));
+                    }
                     connection::Event::Closed(message) => {
-                        probe_result = Some((session.id.clone(), message))
+                        probe_result = Some((session.id.clone(), MessageKind::Error, message));
                     }
                     _ => {}
                 }
             }
         }
-        if let Some((id, message)) = probe_result {
+        if let Some((id, kind, message)) = probe_result {
             self.probe = None;
             if let Some(form) = self.form.as_mut().filter(|f| f.session.id == id) {
-                form.error = message;
+                form.message = Some((kind, message));
             } else {
                 self.notice = message;
             }
@@ -307,10 +319,18 @@ impl App {
                     if let Some(form) = self.form.as_mut().filter(|f| f.session.id == id) {
                         form.session.private_key_path = path.to_string_lossy().into_owned();
                         form.session.auth_type = "key".into();
-                        form.error = "密钥已生成，公钥已复制到剪贴板".into();
+                        form.message = Some((
+                            MessageKind::Success,
+                            "密钥已生成，公钥已复制到剪贴板".into(),
+                        ));
                     }
                 }
-                Err(error) => self.notice = error,
+                Err(error) => {
+                    if let Some(form) = self.form.as_mut().filter(|f| f.session.id == id) {
+                        form.message = Some((MessageKind::Error, error.clone()));
+                    }
+                    self.notice = error;
+                }
             }
         }
         let mut directories = Vec::new();
@@ -565,7 +585,7 @@ impl App {
                 show_password: false,
                 workspace,
                 connect_only: true,
-                error: String::new(),
+                message: None,
             });
         } else {
             self.connect(workspace, session, Zeroizing::new(password), None, ctx);
@@ -757,7 +777,7 @@ impl App {
                         show_password: false,
                         workspace: w,
                         connect_only: false,
-                        error: String::new(),
+                        message: None,
                     })
                 }
                 Action::RemoveSession(id) => {
@@ -1198,7 +1218,7 @@ impl App {
                         && let Some(tab) = self.tabs.get_mut(&id)
                     {
                         let lamp = if tab.connected {
-                            Color32::from_rgb(133, 194, 162)
+                            palette.success
                         } else {
                             palette.muted
                         };
@@ -1240,12 +1260,8 @@ impl App {
                         ui.separator();
                         ui.scope(|ui| {
                             ui.set_max_width((ui.available_width() - 230.0).max(40.0));
-                            let color = if palette.light {
-                                Color32::from_rgb(131, 73, 6)
-                            } else {
-                                Color32::LIGHT_YELLOW
-                            };
-                            let message = RichText::new(&self.notice).color(color);
+                            let message =
+                                RichText::new(&self.notice).color(ui.visuals().warn_fg_color);
                             ui.add(egui::Label::new(message).truncate())
                                 .on_hover_text(&self.notice);
                         });
@@ -1666,7 +1682,7 @@ impl App {
                 ui.painter().circle_filled(
                     rect.left_center() + Vec2::new(6., 0.),
                     3.,
-                    sidebar::green(palette),
+                    palette.success,
                 );
                 rect.min.x += 15.;
                 let protocol = ui.painter().text(
@@ -1957,7 +1973,7 @@ impl App {
         let row_height = ui.spacing().interact_size.y;
         scroll.show_rows(ui, row_height, entries.len(), |ui, visible| {
             if entries.is_empty() && !busy {
-                ui.weak("空目录");
+                ui.label(RichText::new("空目录").color(palette.muted));
             }
             let row_size = Vec2::new(ui.available_width(), row_height);
             if tree && tab.tree.reveal {
@@ -2021,7 +2037,11 @@ impl App {
                             }
                         }
                         if !tree && !entry.directory {
-                            ui.label(RichText::new(format!("{}", entry.size)).small().weak());
+                            ui.label(
+                                RichText::new(entry.size.to_string())
+                                    .small()
+                                    .color(palette.muted),
+                            );
                         }
                         let response = if tree {
                             let selected =
@@ -2205,7 +2225,7 @@ impl App {
                 }
                 if let Some(previous) = &trust.previous {
                     ui.colored_label(
-                        Color32::LIGHT_RED,
+                        ui.visuals().error_fg_color,
                         "与以前记录的密钥不同，请向服务器管理员核对。",
                     );
                     ui.monospace(previous);
@@ -2400,17 +2420,17 @@ impl App {
                 );
             }
             ui.add_space(26.0);
-            if !form.error.is_empty() {
-                let color = if form.error.contains("成功") {
-                    Color32::LIGHT_GREEN
-                } else {
-                    Color32::LIGHT_RED
+            if let Some((kind, message)) = &form.message {
+                let color = match kind {
+                    MessageKind::Pending => palette.muted,
+                    MessageKind::Success => palette.success,
+                    MessageKind::Error => ui.visuals().error_fg_color,
                 };
                 egui::ScrollArea::vertical()
                     .id_salt("session-status")
                     .max_height(60.0)
                     .show(ui, |ui| {
-                        ui.colored_label(color, &form.error);
+                        ui.colored_label(color, message);
                     });
             }
             let footer_gap = 24.0;
@@ -2552,7 +2572,9 @@ impl App {
                                     &form.password,
                                 ) {
                                     Ok(public) => ui.ctx().copy_text(public),
-                                    Err(e) => form.error = format!("{e:#}"),
+                                    Err(e) => {
+                                        form.message = Some((MessageKind::Error, format!("{e:#}")))
+                                    }
                                 }
                             }
                         });
@@ -2590,7 +2612,10 @@ impl App {
                                             Ok(password) => {
                                                 form.password = Zeroizing::new(password)
                                             }
-                                            Err(e) => form.error = format!("{e:#}"),
+                                            Err(e) => {
+                                                form.message =
+                                                    Some((MessageKind::Error, format!("{e:#}")))
+                                            }
                                         }
                                         ui.close_menu();
                                     }
@@ -2664,7 +2689,7 @@ impl App {
             let ctx = ctx.clone();
             let (tx, rx) = crossbeam_channel::bounded(1);
             self.key_generation = Some(rx);
-            form.error = "正在生成密钥…".into();
+            form.message = Some((MessageKind::Pending, "正在生成密钥…".into()));
             std::thread::spawn(move || {
                 let result = crate::keys::generate(&path, rsa, &password, &comment)
                     .and_then(|_| crate::keys::public_key(&path, &password))
@@ -2690,7 +2715,7 @@ impl App {
             })();
             match result {
                 Ok(auth) => {
-                    form.error = "正在测试 SSH 认证与 SFTP…".into();
+                    form.message = Some((MessageKind::Pending, "正在测试 SSH 认证与 SFTP…".into()));
                     let id = self.next;
                     self.next += 1;
                     self.probe = Some((
@@ -2699,7 +2724,7 @@ impl App {
                         connection::probe(auth, ctx.clone()),
                     ));
                 }
-                Err(e) => form.error = format!("{e:#}"),
+                Err(e) => form.message = Some((MessageKind::Error, format!("{e:#}"))),
             }
         }
         if save || connect {
@@ -2716,7 +2741,7 @@ impl App {
                 Ok(())
             })();
             if let Err(e) = result {
-                form.error = format!("{e:#}");
+                form.message = Some((MessageKind::Error, format!("{e:#}")));
                 return;
             }
             let form = self.form.take().unwrap();
@@ -3530,7 +3555,8 @@ fn quick_access_menu(
     ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
     ui.spacing_mut().button_padding = Vec2::new(6.0, 4.0);
     ui.spacing_mut().interact_size.y = 28.0;
-    ui.label(RichText::new("快速访问").small().weak());
+    let muted = ui.visuals().noninteractive().fg_stroke.color;
+    ui.label(RichText::new("快速访问").small().color(muted));
     for (label, path) in [("主目录", "."), ("根目录", "/")] {
         if ui.button(label).clicked() {
             destination = Some(path.into());
