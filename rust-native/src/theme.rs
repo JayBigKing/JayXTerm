@@ -124,7 +124,7 @@ pub fn singleline<'a>(
     text: &'a mut String,
     size: f32,
     height: f32,
-    padding: i8,
+    horizontal_padding: impl Into<egui::Margin>,
 ) -> egui::TextEdit<'a> {
     // egui 0.31 hit-tests relative to the inner rect, before vertical alignment.
     // Center that rect too, so clicking a glyph places the caret at that glyph.
@@ -134,7 +134,11 @@ pub fn singleline<'a>(
     egui::TextEdit::singleline(text)
         .font(font)
         .vertical_align(egui::Align::Center)
-        .margin(egui::Margin::symmetric(padding, inset))
+        .margin(egui::Margin {
+            top: inset,
+            bottom: inset,
+            ..horizontal_padding.into()
+        })
         .min_size(Vec2::new(0.0, height))
 }
 

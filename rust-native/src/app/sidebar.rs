@@ -107,22 +107,22 @@ impl App {
         ui.spacing_mut().interact_size.y = 31.;
         let changed = ui
             .horizontal(|ui| {
-                let width = ui.available_width() - 36.;
-                let field = theme::singleline(ui, &mut sidebar.filter, 12., 31., 6)
-                    .margin(egui::Margin {
-                        left: 25,
-                        right: 5,
-                        top: 6,
-                        bottom: 6,
-                    })
+                let width = ui.available_width() - 31. - ui.spacing().item_spacing.x;
+                let padding = egui::Margin {
+                    left: 8 + 16 + 5,
+                    right: 6,
+                    ..egui::Margin::ZERO
+                };
+                let field = theme::singleline(ui, &mut sidebar.filter, 12., 31., padding)
                     .hint_text("搜索连接");
                 let search = ui.add_sized([width, 31.], field);
-                let lens = search.rect.left_center() + Vec2::new(12., -1.);
-                let stroke = egui::Stroke::new(1.3_f32, palette.muted);
-                ui.painter().circle_stroke(lens, 4., stroke);
-                ui.painter()
-                    .line_segment([lens + Vec2::splat(3.), lens + Vec2::splat(6.)], stroke);
-                if ui.add(Icon::Plus.button("新建会话")).clicked() {
+                // TextEdit returns the inner text rect. Keep the lens in the left padding.
+                let lens = search.rect.left_center() - Vec2::new(5. + 8., 0.);
+                Icon::Search.paint(ui, lens, 16., palette.muted);
+                if ui
+                    .add_sized([31., 31.], Icon::Plus.button("新建会话"))
+                    .clicked()
+                {
                     self.actions.push(Action::Edit(
                         wid,
                         Session {

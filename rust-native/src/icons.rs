@@ -19,6 +19,7 @@ pub enum Icon {
     Edit,
     Star,
     Close,
+    Search,
     Plus,
     Minus,
     Server,
@@ -134,6 +135,11 @@ impl Icon {
             Self::Close => {
                 line((4.5, 4.5), (15.5, 15.5));
                 line((4.5, 15.5), (15.5, 4.5));
+            }
+            Self::Search => {
+                ui.painter()
+                    .circle_stroke(point(8.5, 8.5), 5.5 * scale, stroke);
+                line((12.5, 12.5), (17., 17.));
             }
             Self::Plus | Self::Minus => {
                 line((3., 10.), (17., 10.));
