@@ -2952,7 +2952,8 @@ impl App {
                                 });
                                 ui.horizontal(|ui| {
                                     ui.label("默认 Shell");
-                                    egui::ComboBox::from_id_salt("default-shell")
+                                    let shell = egui::ComboBox::from_id_salt("default-shell")
+                                        .truncate()
                                         .selected_text(if settings.local_shell.is_empty() {
                                             "自动"
                                         } else {
@@ -2972,6 +2973,9 @@ impl App {
                                                 );
                                             }
                                         });
+                                    if !settings.local_shell.is_empty() {
+                                        shell.response.on_hover_text(&settings.local_shell);
+                                    }
                                 });
                             }
                             if self.settings_page == 2 {
